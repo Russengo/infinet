@@ -1,31 +1,40 @@
-/* =============================================
- * LANDING PAGE 
- * ============================================= */
-
-/* General */
 body {
   margin: 0;
   font-family: 'Inter', sans-serif;
-  background: #f9fafb; 
-  color: #374151; 
+  background: #f9fafb;
+  color: #374151;
+  overflow-x: hidden;
 }
 
-/* Navbar */
+img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
 .navbar {
-  background: #212529; 
-  padding: 15px 20px;
-  box-shadow: 0 3px 6px rgba(0,0,0,0.1);
+  background: #212529;
+  padding: 20px 0;
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.1);
+  width: 100%;
 }
 
 .navbar-content {
   display: flex;
   justify-content: space-between;
-  align-items: center; 
+  align-items: center;
+  max-width: 100%;
+  padding: 0 20px;
+  gap: 15px;
+}
+
+.logo {
+  max-width: 220px;
+  max-height: 60px;
 }
 
 .nav-links {
   display: flex;
-  justify-content: flex-end;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -38,83 +47,83 @@ body {
   padding: 10px 20px;
   border-radius: 8px;
   transition: background 0.3s ease;
-}
-
-.nav-links a:hover {
-  background: #b91c1c; 
+  white-space: nowrap;
 }
 
 .login-button {
-  background: #cf280b; 
+  background: #cf280b;
 }
 
+.nav-links a:hover,
 .login-button:hover {
-  background: #b91c1c; 
+  background: #b91c1c;
 }
 
-/* Hero Principal */
 .hero {
-  padding: 50px 20px;
+  padding: 40px 20px;
   text-align: center;
 }
 
 .hero h1 {
   font-family: 'Playfair Display', serif;
   color: #0e93bb;
-  font-size: 2.8rem;
-  margin-bottom: 15px;
+  font-size: clamp(1.8rem, 5vw, 2.8rem);
+  margin: 0 0 10px;
+  line-height: 1.2;
 }
 
 .hero p {
+  width: 90%;
   max-width: 600px;
-  margin: 0 auto 40px;
-  font-size: 1.2rem;
-  color: #000000; 
+  margin: 0 auto 20px;
+  font-size: clamp(1rem, 3vw, 1.2rem);
+  color: #000000;
 }
 
-/* Grid de Tarjetas */
 .benefits-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 20px;
-  max-width: 1000px;
+  gap: 15px;
+  max-width: 900px;
   margin: 0 auto;
 }
 
-/* Tarjetas */
 .benefit-item {
   background: #ffffff;
   border: 1px solid #e5e7eb;
-  border-radius: 12px;
-  padding: 20px;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.05);
-  transition: transform 0.3s ease, box-shadow 0.3s ease;
+  border-radius: 10px;
+  padding: 16px;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.05);
+  transition:
+    transform 0.25s ease,
+    box-shadow 0.25s ease;
 }
 
 .benefit-item:hover {
-  transform: translateY(-5px);
-  box-shadow: 0 6px 18px rgba(0,0,0,0.1);
+  transform: translateY(-4px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.1);
 }
 
 .icon {
-  font-size: 2.5rem;
-  display: block;
-  margin-bottom: 10px;
-  color: #15803d; 
+  font-size: 2rem;
+  margin-bottom: 8px;
+  color: #15803d;
 }
 
 .benefit-item h3 {
   color: #15803d;
-  margin-bottom: 10px;
-  font-size: 1.4rem;
+  margin-bottom: 6px;
+  font-size: 1.2rem;
 }
 
 .benefit-item p {
-  font-size: 0.95rem;
-  color: #000000;
+  font-size: 0.9rem;
+  color: #374151;
+  line-height: 1.4;
 }
 
-/* Responsive */
+/* ================= RESPONSIVE ================= */
+
 @media (max-width: 900px) {
   .benefits-grid {
     grid-template-columns: repeat(2, 1fr);
@@ -122,8 +131,56 @@ body {
 }
 
 @media (max-width: 600px) {
+  .hero {
+    padding: 20px 15px;
+  }
+
+  .hero h1 {
+    font-size: 1.6rem;
+  }
+
+  .hero p {
+    font-size: 0.95rem;
+    margin-bottom: 15px;
+  }
+
   .benefits-grid {
     grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .benefit-item {
+    padding: 14px;
+  }
+
+  .icon {
+    font-size: 1.8rem;
+  }
+
+  .benefit-item h3 {
+    font-size: 1.1rem;
+  }
+
+  .benefit-item p {
+    font-size: 0.85rem;
+  }
+
+  .logo {
+    max-width: 110px;
+  }
+
+  .nav-links a {
+    padding: 6px 12px;
+    font-size: 0.8rem;
   }
 }
 
+@media (max-width: 480px) {
+  .navbar {
+    padding: 18px 0;
+  }
+
+  .navbar-content {
+    padding: 0 10px;
+  }
+}

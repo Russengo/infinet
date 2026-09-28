@@ -1,38 +1,52 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Observable } from 'rxjs';
-
 @Injectable({
-  providedIn: 'root'
+  providedIn: 'root',
 })
 export class InventarioService {
-  
-  // Ajusta el puerto en caso de ser necesario
-  private apiUrl = 'http://localhost:3000/api/inventario';
+  private apiUrl =
+    window.location.hostname === 'localhost'
+      ? 'http://localhost:3000/api'
+      : 'https://proyectofinal-programacion.onrender.com/api';
 
-  constructor(private http: HttpClient) { }
+  constructor(private http: HttpClient) {}
 
-  // Obtener el token guardado
   private getHeaders(): HttpHeaders {
     const token = localStorage.getItem('token');
     return new HttpHeaders({
-      'Authorization': `Bearer ${token}`
+      Authorization: `Bearer ${token}`,
     });
   }
 
+  // ===== INVENTARIO =====
   getProductos(): Observable<any> {
-    return this.http.get(this.apiUrl, { headers: this.getHeaders() });
+    return this.http.get(`${this.apiUrl}/inventario`, { headers: this.getHeaders() });
   }
 
   crearProducto(producto: any): Observable<any> {
-    return this.http.post(this.apiUrl, producto, { headers: this.getHeaders() });
+    return this.http.post(`${this.apiUrl}/inventario`, producto, { headers: this.getHeaders() });
   }
 
   actualizarProducto(id: number, producto: any): Observable<any> {
-    return this.http.put(`${this.apiUrl}/${id}`, producto, { headers: this.getHeaders() });
+    return this.http.put(`${this.apiUrl}/inventario/${id}`, producto, {
+      headers: this.getHeaders(),
+    });
   }
 
   eliminarProducto(id: number): Observable<any> {
-    return this.http.delete(`${this.apiUrl}/${id}`, { headers: this.getHeaders() });
+    return this.http.delete(`${this.apiUrl}/inventario/${id}`, { headers: this.getHeaders() });
+  }
+
+  getAlertasStock(): Observable<any[]> {
+    return this.http.get<any[]>(`${this.apiUrl}/alertas-stock`, { headers: this.getHeaders() });
+  }
+
+  resolverAlerta(id_alerta: number): Observable<any> {
+    return this.http.put(
+      `${this.apiUrl}/alertas-stock/${id_alerta}/resolver`,
+      {},
+      { headers: this.getHeaders() },
+    );
   }
 }
