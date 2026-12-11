@@ -17,7 +17,7 @@ const sequelize = connectionString
   : new Sequelize(
       process.env.DB_NAME || "infinet_fibra",
       process.env.DB_USER || "root",
-      process.env.DB_PASSWORD || "basedatos",
+      process.env.DB_PASSWORD,
       {
         host: process.env.DB_HOST || "localhost",
         dialect: "mysql",
