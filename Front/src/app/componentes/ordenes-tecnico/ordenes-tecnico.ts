@@ -86,7 +86,7 @@ export class OrdenesTecnicoComponent implements OnInit {
   ngOnInit(): void {
     this.esMaster = this.authService.getRolUsuario() === 1;
     this.cargarOrdenes();
-    this.cargarInventario(); // Cargamos el stock al inicial
+    if (!this.esMaster) this.cargarInventario();
   }
 
   cargarOrdenes(): void {

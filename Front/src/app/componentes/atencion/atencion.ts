@@ -24,6 +24,9 @@ export class AtencionClienteComponent implements OnInit {
   paginaMisOrdenes = 1;
   paginaClientesFiltrados = 1;
   paginaMaterialesDetalle = 1;
+  busquedaOrdenes = '';
+  filtroTipoOrdenes = '';
+  filtroEstadoOrdenes = '';
 
   nuevoCliente: Cliente = this.getNewClienteModel();
   nuevaOrden: OrdenTrabajo = this.getNewOrdenModel();
@@ -101,9 +104,33 @@ export class AtencionClienteComponent implements OnInit {
       .toLowerCase();
   }
 
+  private normalizarEstadoOrden(estado: string): string {
+    const normalizado = estado.trim().toLowerCase().replace(/\s+/g, '_');
+    return normalizado === 'completada' ? 'finalizada' : normalizado;
+  }
+
+  get ordenesFiltradas(): OrdenTrabajo[] {
+    const busqueda = this.normalizarTexto(this.busquedaOrdenes.trim());
+    const tipoFiltro = this.filtroTipoOrdenes.toLowerCase();
+    const estadoFiltro = this.normalizarEstadoOrden(this.filtroEstadoOrdenes);
+
+    return this.misOrdenes.filter((orden) => {
+      const nombreCliente = this.normalizarTexto(
+        `${orden.cliente_nombre || orden.cliente?.nombre || ''} ${
+          orden.cliente_apellido || orden.cliente?.apellido || ''
+        }`
+      );
+      const coincideCliente = !busqueda || nombreCliente.includes(busqueda);
+      const coincideTipo = !tipoFiltro || orden.tipo.toLowerCase() === tipoFiltro;
+      const coincideEstado =
+        !estadoFiltro || this.normalizarEstadoOrden(orden.estado) === estadoFiltro;
+      return coincideCliente && coincideTipo && coincideEstado;
+    });
+  }
+
   get misOrdenesPagina(): OrdenTrabajo[] {
     const inicio = (this.paginaMisOrdenes - 1) * this.elementosPorPagina;
-    return this.misOrdenes.slice(inicio, inicio + this.elementosPorPagina);
+    return this.ordenesFiltradas.slice(inicio, inicio + this.elementosPorPagina);
   }
 
   get clientesFiltradosPagina(): Cliente[] {
@@ -117,9 +144,16 @@ export class AtencionClienteComponent implements OnInit {
     return materiales.slice(inicio, inicio + this.elementosPorPagina);
   }
 
-  private ajustarPaginaOrdenes(totalItems: number): void {
-    const ultimaPagina = Math.max(1, Math.ceil(totalItems / this.elementosPorPagina));
+  private ajustarPaginaOrdenes(): void {
+    const ultimaPagina = Math.max(
+      1,
+      Math.ceil(this.ordenesFiltradas.length / this.elementosPorPagina)
+    );
     this.paginaMisOrdenes = Math.min(this.paginaMisOrdenes, ultimaPagina);
+  }
+
+  cambiarFiltrosOrdenes(): void {
+    this.paginaMisOrdenes = 1;
   }
 
   filtrarClientes(consulta: string): void {
@@ -170,7 +204,7 @@ export class AtencionClienteComponent implements OnInit {
         console.log('🔐 ID usuario logueado:', this.idUsuarioLogueado);
 
         this.misOrdenes = ordenes;
-        this.ajustarPaginaOrdenes(this.misOrdenes.length);
+        this.ajustarPaginaOrdenes();
 
         console.log('📌 Órdenes filtradas para mostrar:', this.misOrdenes);
       },
@@ -263,6 +297,7 @@ export class AtencionClienteComponent implements OnInit {
           this.misOrdenes = this.misOrdenes
             .map((actual) => (actual.id_orden === orden.id_orden ? orden : actual))
             .sort((a, b) => Number(b.id_orden) - Number(a.id_orden));
+          this.ajustarPaginaOrdenes();
           this.mensaje = `Técnico ${orden.tecnico_nombre || ''} asignado a la orden #${orden.id_orden}.`;
           this.cerrarModalAsignacion();
           this.asignandoTecnico = false;
@@ -382,6 +417,7 @@ export class AtencionClienteComponent implements OnInit {
           (a, b) => Number(b.id_orden) - Number(a.id_orden)
         );
         this.paginaMisOrdenes = 1;
+        this.ajustarPaginaOrdenes();
         this.cdr.detectChanges();
         this.mostrarFormularioOrden = false;
 

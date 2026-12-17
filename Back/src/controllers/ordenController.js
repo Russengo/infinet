@@ -166,8 +166,8 @@ export const getOrdenes = async (req, res) => {
 
 export const getOrdenesTecnico = async (req, res) => {
   try {
-    const id_usuario_logueado = req.usuario.id;
-    const id_rol_logueado = req.usuario.id_rol;
+    const id_usuario_logueado = Number(req.usuario.id);
+    const id_rol_logueado = Number(req.usuario.id_rol);
 
     let whereClause = {};
 
@@ -176,9 +176,11 @@ export const getOrdenesTecnico = async (req, res) => {
       // Si NO es Admin, filtra estrictamente por el ID del técnico.
       whereClause.id_tecnico_asignado = id_usuario_logueado;
     }
-    // Include finalized work so technicians can edit their recorded materials.
     whereClause.estado = {
-      [Op.in]: [...ESTADOS_PENDIENTES, "finalizada", "completada"],
+      [Op.in]:
+        id_rol_logueado === ID_ROL_ADMIN
+          ? ["pendiente", "asignada", "en_proceso"]
+          : [...ESTADOS_PENDIENTES, "finalizada", "completada"],
     };
 
     const ordenesRaw = await OrdenTrabajo.findAll({

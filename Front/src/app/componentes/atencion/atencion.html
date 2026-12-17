@@ -35,7 +35,49 @@
 
       <div class="d-flex align-items-center mb-3">
         <h3 class="h6 mb-0 fw-bold">Mis Órdenes Creadas</h3>
-        <span class="badge bg-light text-dark ms-2 border">{{ misOrdenes.length }}</span>
+        <span class="badge bg-light text-dark ms-2 border">{{ ordenesFiltradas.length }}</span>
+      </div>
+
+      <div class="card shadow-sm mb-3 p-3 border-0 bg-light">
+        <div class="row g-2">
+          <div class="col-12 col-md-6">
+            <input
+              type="search"
+              class="form-control"
+              placeholder="Buscar cliente por nombre o apellido..."
+              [(ngModel)]="busquedaOrdenes"
+              (ngModelChange)="cambiarFiltrosOrdenes()"
+              [ngModelOptions]="{ standalone: true }"
+            />
+          </div>
+          <div class="col-12 col-md-3">
+            <select
+              class="form-select"
+              [(ngModel)]="filtroTipoOrdenes"
+              (ngModelChange)="cambiarFiltrosOrdenes()"
+              [ngModelOptions]="{ standalone: true }"
+            >
+              <option value="">Todos los tipos</option>
+              <option value="reclamo">Reclamo</option>
+              <option value="instalacion">Instalación</option>
+            </select>
+          </div>
+          <div class="col-12 col-md-3">
+            <select
+              class="form-select"
+              [(ngModel)]="filtroEstadoOrdenes"
+              (ngModelChange)="cambiarFiltrosOrdenes()"
+              [ngModelOptions]="{ standalone: true }"
+            >
+              <option value="">Todos los estados</option>
+              <option value="pendiente">Pendiente</option>
+              <option value="asignada">Asignada</option>
+              <option value="en_proceso">En proceso</option>
+              <option value="finalizada">Finalizada</option>
+              <option value="cancelada">Cancelada</option>
+            </select>
+          </div>
+        </div>
       </div>
 
       <div class="table-responsive rounded-3 border">
@@ -55,7 +97,10 @@
             <tr *ngFor="let orden of misOrdenesPagina">
               <td class="ps-3 fw-bold text-muted small">#{{ orden.id_orden }}</td>
               <td>
-                <div class="fw-bold">{{ orden.cliente_nombre }}</div>
+                <div class="fw-bold">
+                  {{ orden.cliente?.nombre || orden.cliente_nombre }}
+                  {{ orden.cliente?.apellido || orden.cliente_apellido }}
+                </div>
                 <div class="d-md-none small text-muted text-uppercase" style="font-size: 0.7rem">
                   {{ orden.tipo }}
                 </div>
@@ -113,13 +158,17 @@
             </tr>
           </tbody>
         </table>
-        <div *ngIf="misOrdenes.length === 0" class="p-5 text-center text-muted">
+        <div *ngIf="ordenesFiltradas.length === 0" class="p-5 text-center text-muted">
           <i class="bi bi-inbox fs-1 d-block mb-2 opacity-50"></i>
-          No has creado ninguna orden aún.
+          {{
+            misOrdenes.length === 0
+              ? 'No has creado ninguna orden aún.'
+              : 'No hay órdenes que coincidan con los filtros.'
+          }}
         </div>
       </div>
       <app-paginacion
-        [totalItems]="misOrdenes.length"
+        [totalItems]="ordenesFiltradas.length"
         [elementosPorPagina]="elementosPorPagina"
         [(pagina)]="paginaMisOrdenes"
       ></app-paginacion>
