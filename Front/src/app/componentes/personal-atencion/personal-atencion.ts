@@ -2,6 +2,7 @@ import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { PersonalAtencionService } from '../../services/personal-atencion';
+import { PaginacionComponent } from '../paginacion.component';
 
 export interface PersonalAtencion {
   id_usuario: number;
@@ -18,11 +19,13 @@ export interface PersonalAtencion {
 @Component({
   selector: 'app-personal-atencion',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, PaginacionComponent],
   templateUrl: './personal-atencion.html',
   styleUrls: ['./personal-atencion.css'],
 })
 export class PersonalAtencionComponent implements OnInit {
+  readonly elementosPorPagina = 20;
+  paginaActual = 1;
   personalAtencion: PersonalAtencion[] = [];
   atencionSeleccionado: PersonalAtencion | null = null;
   mostrarFormulario = false;
@@ -30,6 +33,16 @@ export class PersonalAtencionComponent implements OnInit {
   mensaje: string = '';
 
   constructor(private atencionService: PersonalAtencionService) {}
+
+  get personalAtencionPagina(): PersonalAtencion[] {
+    const inicio = (this.paginaActual - 1) * this.elementosPorPagina;
+    return this.personalAtencion.slice(inicio, inicio + this.elementosPorPagina);
+  }
+
+  private ajustarPagina(totalItems: number): void {
+    const ultimaPagina = Math.max(1, Math.ceil(totalItems / this.elementosPorPagina));
+    this.paginaActual = Math.min(this.paginaActual, ultimaPagina);
+  }
 
   ngOnInit(): void {
     this.cargarPersonal();
@@ -39,9 +52,12 @@ export class PersonalAtencionComponent implements OnInit {
     this.errorMessage = null;
     this.atencionService.getPersonal().subscribe({
       next: (data: PersonalAtencion[]) => {
-        this.personalAtencion = data;
+        this.personalAtencion = data.sort((a, b) => Number(b.id_usuario) - Number(a.id_usuario));
+        this.ajustarPagina(this.personalAtencion.length);
       },
       error: (err: any) => {
+        this.personalAtencion = [];
+        this.ajustarPagina(0);
         this.errorMessage =
           'Error al cargar el personal de atención. Verifique la conexión al backend y la autenticación.';
       },

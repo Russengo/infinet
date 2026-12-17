@@ -16,12 +16,24 @@ export interface OrdenTrabajo {
     
     fecha_creacion: Date | string;
     fecha_asignacion: Date | string | null;
+    fecha_inicio?: Date | string | null;
     fecha_finalizacion: Date | string | null;
     solucion_reclamo: string | null;
 
-    
+    cliente?: Pick<Cliente, 'nombre' | 'apellido'>;
+    tecnico?: Pick<Tecnico, 'nombre' | 'apellido'>;
+    atencion?: { nombre: string; apellido: string; email: string };
     cliente_nombre?: string;
     cliente_apellido?: string;
     tecnico_nombre?: string; 
+    creada_por_nombre?: string | null;
+    creada_por_email?: string | null;
+    materiales_usados?: {
+        id_producto: number;
+        nombre_producto: string | null;
+        unidad_medida: string | null;
+        cantidad_usada: number;
+        fecha_registro: Date | string;
+    }[];
     
 }

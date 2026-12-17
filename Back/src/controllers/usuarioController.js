@@ -57,8 +57,7 @@ export const getUsuarios = async (req, res) => {
         "id_rol",
         "estado",
       ],
-      // Opcionalmente podrías ordenar aquí
-      order: [["apellido", "ASC"]],
+      order: [["id_usuario", "DESC"]],
     });
 
     res.json(usuarios);

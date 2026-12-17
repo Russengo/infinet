@@ -34,7 +34,7 @@ export const getClientes = async (req, res) => {
         "localidad",
         "direccion",
       ],
-      order: [["apellido", "ASC"]],
+      order: [["id_cliente", "DESC"]],
     });
 
     res.json(clientes);
@@ -201,7 +201,7 @@ export const buscarClientes = async (req, res) => {
         "localidad",
         "direccion",
       ],
-      order: [["apellido", "ASC"]],
+      order: [["id_cliente", "DESC"]],
     });
     res.json(clientes);
   } catch (error) {

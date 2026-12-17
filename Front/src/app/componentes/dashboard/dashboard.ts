@@ -12,11 +12,27 @@ import { CommonModule } from '@angular/common';
 })
 export class DashboardComponent {
   rolUsuario: number = 0;
+  emailUsuario = '';
 
   constructor(private router: Router, private authService: AuthService) {}
 
   ngOnInit() {
-    this.rolUsuario = this.authService.getRolUsuario() ?? 0;
+    const usuario = this.authService.getUserPayload();
+    this.rolUsuario = Number(usuario?.id_rol) || 0;
+    this.emailUsuario = typeof usuario?.email === 'string' ? usuario.email : '';
+  }
+
+  get nombreRol(): string {
+    switch (this.rolUsuario) {
+      case 1:
+        return 'Master';
+      case 2:
+        return 'Técnico';
+      case 3:
+        return 'Ventas / Atención al cliente';
+      default:
+        return '';
+    }
   }
 
   logout() {

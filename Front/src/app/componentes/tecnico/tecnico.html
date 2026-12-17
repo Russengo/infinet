@@ -35,7 +35,7 @@
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let tecnico of tecnicos">
+            <tr *ngFor="let tecnico of tecnicosPagina">
               <td class="d-none d-md-table-cell ps-3 text-muted">#{{ tecnico.id_usuario }}</td>
               <td>
                 <div class="fw-bold">{{ tecnico.nombre }} {{ tecnico.apellido }}</div>
@@ -73,6 +73,11 @@
           No hay técnicos registrados.
         </div>
       </div>
+      <app-paginacion
+        [totalItems]="tecnicos.length"
+        [elementosPorPagina]="elementosPorPagina"
+        [(pagina)]="paginaActual"
+      ></app-paginacion>
     </div>
   </div>
 </div>

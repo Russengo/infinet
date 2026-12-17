@@ -22,11 +22,12 @@
               <th>Cliente / Dirección</th>
               <th class="d-none d-lg-table-cell">Tipo</th>
               <th class="text-center">Estado</th>
+              <th>Fecha finalización</th>
               <th class="text-end pe-3">Acciones</th>
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let orden of ordenes">
+            <tr *ngFor="let orden of ordenesPagina">
               <td class="ps-3 d-none d-md-table-cell text-muted small">#{{ orden.id_orden }}</td>
               <td>
                 <div class="fw-bold">{{ orden.cliente_nombre }} {{ orden.cliente_apellido }}</div>
@@ -47,13 +48,20 @@
                   class="badge badge-status"
                   [class.card-asignada]="orden.estado === 'asignada'"
                   [class.card-en-proceso]="orden.estado === 'en_proceso'"
-                  [class.card-finalizada]="orden.estado === 'completada'"
+                  [class.card-finalizada]="orden.estado === 'completada' || orden.estado === 'finalizada'"
                 >
                   {{ obtenerNombreEstado(orden.estado) }}
                 </span>
               </td>
+              <td class="text-nowrap">
+                {{
+                  orden.fecha_finalizacion
+                    ? (orden.fecha_finalizacion | date: 'dd/MM/yy, h:mm a')
+                    : '-'
+                }}
+              </td>
               <td class="text-end pe-3">
-                <div class="d-flex justify-content-end gap-2">
+                <div *ngIf="!esMaster" class="d-flex justify-content-end gap-2">
                   <button
                     *ngIf="orden.estado === 'asignada'"
                     (click)="cambiarEstado(orden.id_orden, 'en_proceso')"
@@ -71,20 +79,35 @@
                       <span class="d-none d-sm-inline">Completar</span>
                     </button>
                     <button
-                      (click)="cambiarEstado(orden.id_orden, 'cancelada')"
+                      type="button"
+                      (click)="abrirModalSinRespuesta(orden)"
+                      class="btn btn-sm btn-warning text-dark fw-bold py-2"
+                      title="Registrar visita sin respuesta"
+                    >
+                      <i class="bi bi-bell-slash"></i>
+                      <span>Sin respuesta</span>
+                    </button>
+                    <button
+                      (click)="abrirModalCancelacion(orden)"
                       class="btn btn-sm btn-danger fw-bold py-2"
                     >
                       <i class="bi bi-x-lg"></i><span class="d-none d-sm-inline">Cancelar</span>
                     </button>
                   </ng-container>
 
-                  <span
-                    *ngIf="orden.estado === 'completada' || orden.estado === 'cancelada'"
-                    class="text-muted small italic"
+                  <button
+                    *ngIf="orden.estado === 'finalizada' || orden.estado === 'completada'"
+                    type="button"
+                    (click)="abrirModalEditar(orden)"
+                    class="btn btn-sm btn-outline-primary fw-bold"
                   >
+                    Editar
+                  </button>
+                  <span *ngIf="orden.estado === 'cancelada'" class="text-muted small italic">
                     Cerrada
                   </span>
                 </div>
+                <span *ngIf="esMaster" class="text-muted small">Solo lectura</span>
               </td>
             </tr>
           </tbody>
@@ -95,19 +118,26 @@
           Sin órdenes asignadas. ✅
         </div>
       </div>
+      <app-paginacion
+        [totalItems]="ordenes.length"
+        [elementosPorPagina]="elementosPorPagina"
+        [(pagina)]="paginaActual"
+      ></app-paginacion>
     </div>
   </div>
 
   <div *ngIf="mostrarModal && ordenSeleccionada" class="modal-overlay px-2">
     <div class="card shadow-lg modal-content-centered border-0 overflow-hidden">
       <div class="bg-dark p-3 text-white text-center">
-        <h3 class="h5 mb-0">Reporte Orden #{{ ordenSeleccionada.id_orden }}</h3>
+        <h3 class="h5 mb-0">
+          {{ modoEdicionFinalizada ? 'Editar orden' : 'Reporte orden' }} #{{ ordenSeleccionada.id_orden }}
+        </h3>
       </div>
 
       <div class="p-3 p-md-4 scroll-container" style="max-height: 80vh">
         <form (ngSubmit)="confirmarFinalizar()">
           <div class="mb-4">
-            <label class="form-label fw-bold">Solución Realizada (*):</label>
+            <label class="form-label fw-bold">Observaciones del trabajo (*):</label>
             <textarea
               class="form-control"
               rows="3"
@@ -133,8 +163,8 @@
                   name="selProd"
                 >
                   <option [ngValue]="null">Seleccionar material...</option>
-                  <option *ngFor="let item of listaInventario" [value]="item.id_producto">
-                    {{ item.nombre }} (Stock: {{ item.stock_actual }})
+                  <option *ngFor="let item of productosCamionetaDisponibles" [ngValue]="item.id_producto">
+                    {{ item.nombre }} (Camioneta: {{ item.cantidad }})
                   </option>
                 </select>
               </div>
@@ -145,8 +175,8 @@
                   class="form-control shadow-none"
                   [(ngModel)]="cantidadInput"
                   name="selCant"
-                  min="0.1"
-                  step="0.1"
+                  min="1"
+                  step="1"
                 />
               </div>
               <div class="col-6 d-flex align-items-end">
@@ -159,6 +189,7 @@
                 </button>
               </div>
             </div>
+
           </div>
 
           <div *ngIf="materialesUsados.length > 0" class="border rounded overflow-hidden mb-3">
@@ -171,9 +202,19 @@
                 </tr>
               </thead>
               <tbody class="small">
-                <tr *ngFor="let m of materialesUsados; let i = index">
+                <tr *ngFor="let m of materialesUsadosPagina; let i = index">
                   <td class="ps-2">{{ m.nombre }}</td>
-                  <td class="text-center fw-bold text-bold">{{ m.cantidad_usada }}</td>
+                  <td class="text-center">
+                    <input
+                      class="form-control form-control-sm text-center fw-bold"
+                      type="number"
+                      min="1"
+                      step="1"
+                      aria-label="Cantidad utilizada"
+                      [(ngModel)]="m.cantidad_usada"
+                      [ngModelOptions]="{ standalone: true }"
+                    />
+                  </td>
                   <td class="text-end pe-2">
                     <button
                       type="button"
@@ -187,6 +228,11 @@
               </tbody>
             </table>
           </div>
+          <app-paginacion
+            [totalItems]="materialesUsados.length"
+            [elementosPorPagina]="elementosPorPagina"
+            [(pagina)]="paginaMateriales"
+          ></app-paginacion>
 
           <div class="d-flex gap-2 mt-4">
             <button
@@ -199,9 +245,93 @@
             <button
               type="submit"
               class="btn btn-success flex-fill fw-bold"
-              [disabled]="solucion_reclamo.length < 5"
+              [disabled]="solucion_reclamo.trim().length < 5"
             >
-              Completar Orden
+              {{ modoEdicionFinalizada ? 'Guardar cambios' : 'Completar orden' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div *ngIf="mostrarModalCancelacion && ordenParaCancelar" class="modal-overlay px-2">
+    <div class="card shadow-lg modal-content-centered border-0 overflow-hidden">
+      <div class="bg-dark p-3 text-white text-center">
+        <h3 class="h5 mb-0">Cancelar orden #{{ ordenParaCancelar.id_orden }}</h3>
+      </div>
+      <div class="p-3 p-md-4">
+        <form (ngSubmit)="confirmarCancelacion()">
+          <div class="mb-3">
+            <label class="form-label fw-bold">Motivo de cancelación (opcional):</label>
+            <textarea
+              class="form-control"
+              rows="3"
+              maxlength="300"
+              [(ngModel)]="motivoCancelacion"
+              name="motivoCancelacion"
+              placeholder="Escribe brevemente el motivo..."
+            ></textarea>
+          </div>
+          <div class="d-flex gap-2 mt-4">
+            <button
+              type="button"
+              (click)="cerrarModalCancelacion()"
+              class="btn btn-danger border flex-fill fw-bold"
+            >
+              Volver
+            </button>
+            <button type="submit" class="btn btn-primary flex-fill fw-bold">
+              Confirmar cancelación
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div *ngIf="mostrarModalSinRespuesta && ordenSinRespuesta" class="modal-overlay px-2">
+    <div class="card shadow-lg modal-content-centered border-0 overflow-hidden">
+      <div class="bg-dark p-3 text-white text-center">
+        <h3 class="h5 mb-0">
+          Registrar visita sin respuesta #{{ ordenSinRespuesta.id_orden }}
+        </h3>
+      </div>
+      <div class="p-3 p-md-4">
+        <form (ngSubmit)="confirmarSinRespuesta()">
+          <p class="text-muted">
+            La orden volverá a estado asignada para coordinar una nueva visita.
+          </p>
+          <div *ngIf="errorSinRespuesta" class="alert alert-danger">
+            {{ errorSinRespuesta }}
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-bold">Comentario (opcional):</label>
+            <textarea
+              class="form-control"
+              rows="3"
+              maxlength="300"
+              [(ngModel)]="comentarioSinRespuesta"
+              name="comentarioSinRespuesta"
+              placeholder="Ej: Se tocó timbre, sin moradores"
+              [disabled]="registrandoSinRespuesta"
+            ></textarea>
+          </div>
+          <div class="d-flex gap-2 mt-4">
+            <button
+              type="button"
+              (click)="cerrarModalSinRespuesta()"
+              class="btn btn-danger border flex-fill fw-bold"
+              [disabled]="registrandoSinRespuesta"
+            >
+              Volver
+            </button>
+            <button
+              type="submit"
+              class="btn btn-warning text-dark flex-fill fw-bold"
+              [disabled]="registrandoSinRespuesta"
+            >
+              {{ registrandoSinRespuesta ? 'Registrando...' : 'Confirmar visita' }}
             </button>
           </div>
         </form>

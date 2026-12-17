@@ -10,7 +10,7 @@ import { Tecnico } from '../models/tecnico';
 })
 export class AtencionService {
   // ✅ Usar la misma lógica de detección que en AuthService
-  private baseUrl = window.location.hostname === 'localhost' 
+  private baseUrl = ['localhost', '127.0.0.1'].includes(window.location.hostname)
     ? 'http://localhost:3000/api' 
     : 'https://proyectofinal-programacion.onrender.com/api';
 
@@ -55,6 +55,15 @@ export class AtencionService {
     return this.http.get<Tecnico[]>(`${this.baseUrl}/ordenes/carga-trabajo`, { headers });
   }
 
+  asignarTecnicoOrden(idOrden: number, idTecnico: number): Observable<{ orden: OrdenTrabajo }> {
+    const headers = this.getAuthHeaders();
+    return this.http.patch<{ orden: OrdenTrabajo }>(
+      `${this.baseUrl}/ordenes/${idOrden}/asignar`,
+      { id_tecnico: idTecnico },
+      { headers }
+    );
+  }
+
   getOrdenesAsignadasATecnico(): Observable<OrdenTrabajo[]> {
     const headers = this.getAuthHeaders();
     return this.http.get<OrdenTrabajo[]>(`${this.baseUrl}/ordenes/tecnico`, { headers });
@@ -62,9 +71,37 @@ export class AtencionService {
 
   actualizarEstadoOrden(
     idOrden: number,
-    datos: { estado: string; solucion_reclamo?: string }
+    datos: {
+      estado: string;
+      solucion_reclamo?: string;
+      materiales?: { id_producto: number; cantidad_usada: number }[];
+    }
   ): Observable<any> {
     const headers = this.getAuthHeaders();
     return this.http.patch(`${this.baseUrl}/ordenes/${idOrden}`, datos, { headers });
+  }
+
+  registrarVisitaSinRespuesta(idOrden: number, motivo?: string): Observable<any> {
+    const headers = this.getAuthHeaders();
+    return this.http.patch(
+      `${this.baseUrl}/ordenes/${idOrden}/sin-respuesta`,
+      { motivo },
+      { headers }
+    );
+  }
+
+  editarOrdenFinalizada(
+    idOrden: number,
+    datos: {
+      solucion_reclamo: string;
+      materiales: { id_producto: number; cantidad_usada: number }[];
+    }
+  ): Observable<{ mensaje: string }> {
+    const headers = this.getAuthHeaders();
+    return this.http.put<{ mensaje: string }>(
+      `${this.baseUrl}/ordenes/${idOrden}/editar-finalizada`,
+      datos,
+      { headers }
+    );
   }
 }

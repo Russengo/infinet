@@ -21,7 +21,14 @@
         </a>
       </div>
 
-      <div class="navbar-links">
+      <div class="navbar-links d-flex align-items-center gap-3">
+        <span
+          *ngIf="emailUsuario"
+          class="text-white-50 small text-truncate"
+          style="max-width: 45vw"
+        >
+          Bienvenido, {{ emailUsuario }}<span *ngIf="nombreRol"> · {{ nombreRol }}</span>
+        </span>
         <button class="btn btn-logout fw-bold px-3 py-1" routerLink="/landing">
           <i class="bi bi-box-arrow-right"></i>
           <span class="d-none d-sm-inline ms-1">Cerrar sesión</span>

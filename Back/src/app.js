@@ -19,8 +19,19 @@ const PORT = process.env.PORT || 3000;
 // 2. CORS: Permitir localhost en tu PC y Vercel en la nube
 const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:4200";
 
+const allowedOrigins = new Set([FRONTEND_URL]);
+if (process.env.NODE_ENV !== "production") {
+  allowedOrigins.add("http://localhost:4200");
+  allowedOrigins.add("http://127.0.0.1:4200");
+}
+
 const corsOptions = {
-  origin: FRONTEND_URL,
+  origin: (origin, callback) => {
+    if (!origin || allowedOrigins.has(origin)) {
+      return callback(null, true);
+    }
+    return callback(new Error("Origen CORS no permitido."));
+  },
   methods: "GET,HEAD,PUT,PATCH,POST,DELETE",
   credentials: true,
   optionsSuccessStatus: 204,

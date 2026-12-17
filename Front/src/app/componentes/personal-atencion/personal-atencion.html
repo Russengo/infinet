@@ -35,7 +35,7 @@
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let atencion of personalAtencion">
+            <tr *ngFor="let atencion of personalAtencionPagina">
               <td class="d-none d-md-table-cell ps-3 text-muted">#{{ atencion.id_usuario }}</td>
               <td>
                 <div class="fw-bold">{{ atencion.nombre }} {{ atencion.apellido }}</div>
@@ -78,6 +78,11 @@
           No hay personal de atención registrado.
         </div>
       </div>
+      <app-paginacion
+        [totalItems]="personalAtencion.length"
+        [elementosPorPagina]="elementosPorPagina"
+        [(pagina)]="paginaActual"
+      ></app-paginacion>
     </div>
   </div>
 </div>

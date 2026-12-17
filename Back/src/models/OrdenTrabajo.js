@@ -66,6 +66,10 @@ const OrdenTrabajo = sequelize.define(
       type: DataTypes.DATE,
       allowNull: true,
     },
+    fecha_inicio: {
+      type: DataTypes.DATE,
+      allowNull: true,
+    },
     fecha_finalizacion: {
       type: DataTypes.DATE,
       allowNull: true,

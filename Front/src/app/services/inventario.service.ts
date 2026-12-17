@@ -6,7 +6,7 @@ import { Observable } from 'rxjs';
 })
 export class InventarioService {
   private apiUrl =
-    window.location.hostname === 'localhost'
+    ['localhost', '127.0.0.1'].includes(window.location.hostname)
       ? 'http://localhost:3000/api'
       : 'https://proyectofinal-programacion.onrender.com/api';
 
@@ -24,6 +24,32 @@ export class InventarioService {
     return this.http.get(`${this.apiUrl}/inventario`, { headers: this.getHeaders() });
   }
 
+  getMiStockCamioneta(): Observable<any[]> {
+    return this.http.get<any[]>(`${this.apiUrl}/inventario/mi-stock`, {
+      headers: this.getHeaders(),
+    });
+  }
+
+  getStockTecnicos(): Observable<any[]> {
+    return this.http.get<any[]>(`${this.apiUrl}/inventario/stock-tecnicos`, {
+      headers: this.getHeaders(),
+    });
+  }
+
+  cargarCamioneta(datos: {
+    items: { id_producto: number; cantidad: number }[];
+  }): Observable<any> {
+    return this.http.post(`${this.apiUrl}/inventario/cargar-camioneta`, datos, {
+      headers: this.getHeaders(),
+    });
+  }
+
+  devolverDeposito(datos: { id_producto: number; cantidad: number }): Observable<any> {
+    return this.http.post(`${this.apiUrl}/inventario/devolver-deposito`, datos, {
+      headers: this.getHeaders(),
+    });
+  }
+
   crearProducto(producto: any): Observable<any> {
     return this.http.post(`${this.apiUrl}/inventario`, producto, { headers: this.getHeaders() });
   }
@@ -32,6 +58,14 @@ export class InventarioService {
     return this.http.put(`${this.apiUrl}/inventario/${id}`, producto, {
       headers: this.getHeaders(),
     });
+  }
+
+  agregarStock(id: number, cantidad: number): Observable<any> {
+    return this.http.post(
+      `${this.apiUrl}/inventario/${id}/stock`,
+      { cantidad },
+      { headers: this.getHeaders() },
+    );
   }
 
   eliminarProducto(id: number): Observable<any> {

@@ -20,7 +20,10 @@ import {
 import {
   getOrdenes,
   createOrden,
+  registrarVisitaSinRespuesta,
   updateEstadoOrden,
+  editarOrdenFinalizada,
+  asignarTecnicoOrden,
   getTecnicosCarga,
   getOrdenesTecnico,
 } from "../controllers/ordenController.js";
@@ -37,10 +40,15 @@ import {
 import {
   getInventario,
   crearItem,
+  agregarStock,
   actualizarItem,
   eliminarItem,
   getAlertasStock,
   resolverAlerta,
+  getMiStockTecnico,
+  cargarStockCamioneta,
+  getStockTecnicos,
+  devolverStockDeposito,
 } from "../controllers/inventarioController.js";
 
 import {
@@ -109,10 +117,28 @@ router.get(
 );
 router.post("/ordenes", verificarToken, masterOrAtencion, createOrden);
 router.patch(
+  "/ordenes/:id/asignar",
+  verificarToken,
+  masterOrAtencion,
+  asignarTecnicoOrden
+);
+router.patch(
+  "/ordenes/:id/sin-respuesta",
+  verificarToken,
+  esTecnico,
+  registrarVisitaSinRespuesta
+);
+router.patch(
   "/ordenes/:id",
   verificarToken,
-  masterOrTecnico,
+  esTecnico,
   updateEstadoOrden
+);
+router.put(
+  "/ordenes/:id/editar-finalizada",
+  verificarToken,
+  esTecnico,
+  editarOrdenFinalizada
 );
 
 // ------- Rutas usuarios -------
@@ -125,8 +151,38 @@ router.post("/usuarios/login", login);
 router.post("/usuarios/register", registrar);
 
 // ------- Rutas inventario -------
+router.get(
+  "/inventario/stock-tecnicos",
+  verificarToken,
+  soloMaster,
+  getStockTecnicos
+);
+router.get(
+  "/inventario/mi-stock",
+  verificarToken,
+  esTecnico,
+  getMiStockTecnico
+);
+router.post(
+  "/inventario/cargar-camioneta",
+  verificarToken,
+  esTecnico,
+  cargarStockCamioneta
+);
+router.post(
+  "/inventario/devolver-deposito",
+  verificarToken,
+  esTecnico,
+  devolverStockDeposito
+);
 router.get("/inventario", verificarToken, masterTecnicoAtencion, getInventario);
 router.post("/inventario", verificarToken, masterOrAtencion, crearItem);
+router.post(
+  "/inventario/:id/stock",
+  verificarToken,
+  masterOrAtencion,
+  agregarStock
+);
 router.put("/inventario/:id", verificarToken, masterOrAtencion, actualizarItem);
 router.delete(
   "/inventario/:id",

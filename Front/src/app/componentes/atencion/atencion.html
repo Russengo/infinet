@@ -48,16 +48,23 @@
               <th class="d-none d-lg-table-cell">Técnico</th>
               <th class="text-center">Estado</th>
               <th class="text-end pe-3 d-none d-sm-table-cell">Fecha</th>
+              <th class="text-center">Acciones</th>
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let orden of misOrdenes">
+            <tr *ngFor="let orden of misOrdenesPagina">
               <td class="ps-3 fw-bold text-muted small">#{{ orden.id_orden }}</td>
               <td>
                 <div class="fw-bold">{{ orden.cliente_nombre }}</div>
                 <div class="d-md-none small text-muted text-uppercase" style="font-size: 0.7rem">
                   {{ orden.tipo }}
                 </div>
+                <span
+                  *ngIf="mostrarIndicadorVisitaSinRespuesta(orden)"
+                  class="badge bg-warning text-dark mt-1"
+                >
+                  Visita sin respuesta
+                </span>
               </td>
               <td class="d-none d-md-table-cell text-center">
                 <span
@@ -86,6 +93,23 @@
               <td class="text-end pe-3 text-muted small d-none d-sm-table-cell">
                 {{ orden.fecha_creacion | date: 'dd/MM/yy' }}
               </td>
+              <td class="text-center text-nowrap">
+                <button
+                  *ngIf="esOrdenAsignable(orden)"
+                  type="button"
+                  class="btn btn-sm btn-outline-primary me-1"
+                  (click)="abrirModalAsignacion(orden)"
+                >
+                  Asignar Técnico
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-outline-secondary"
+                  (click)="verDetalles(orden)"
+                >
+                  Ver Detalles
+                </button>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -94,6 +118,11 @@
           No has creado ninguna orden aún.
         </div>
       </div>
+      <app-paginacion
+        [totalItems]="misOrdenes.length"
+        [elementosPorPagina]="elementosPorPagina"
+        [(pagina)]="paginaMisOrdenes"
+      ></app-paginacion>
     </div>
   </div>
 </div>
@@ -194,18 +223,44 @@
         <div class="row g-3">
           <div class="col-12">
             <label class="form-label small fw-bold">Cliente Asociado</label>
-            <select
-              class="form-select"
-              [(ngModel)]="nuevaOrden.id_cliente"
-              name="oidCliente"
-              required
-              (ngModelChange)="onClienteSeleccionado($event)"
-            >
-              <option [value]="0" disabled>Seleccione un cliente...</option>
-              <option *ngFor="let c of clientes" [ngValue]="c.id_cliente">
-                {{ c.nombre }} {{ c.apellido }}
-              </option>
-            </select>
+            <div class="position-relative">
+              <input
+                type="text"
+                class="form-control"
+                [(ngModel)]="clienteBusqueda"
+                name="clienteBusqueda"
+                placeholder="Buscar por nombre o apellido..."
+                autocomplete="off"
+                required
+                (focus)="mostrarResultadosClientes = true"
+                (blur)="mostrarResultadosClientes = false"
+                (ngModelChange)="filtrarClientes($event)"
+              />
+              <div
+                *ngIf="mostrarResultadosClientes"
+                class="dropdown-menu show w-100"
+                style="max-height: 220px; overflow-y: auto"
+              >
+                <button
+                  *ngFor="let c of clientesFiltradosPagina"
+                  type="button"
+                  class="dropdown-item"
+                  (mousedown)="$event.preventDefault()"
+                  (click)="onClienteSeleccionado(c)"
+                >
+                  {{ c.nombre }} {{ c.apellido }}
+                </button>
+                <span *ngIf="clientesFiltrados.length === 0" class="dropdown-item-text text-muted">
+                  No se encontraron clientes.
+                </span>
+                <app-paginacion
+                  [totalItems]="clientesFiltrados.length"
+                  [elementosPorPagina]="elementosPorPagina"
+                  [(pagina)]="paginaClientesFiltrados"
+                ></app-paginacion>
+              </div>
+            </div>
+
           </div>
           <div class="col-md-6">
             <label class="form-label small fw-bold">Tipo de Servicio</label>
@@ -260,6 +315,7 @@
               class="form-control"
               [(ngModel)]="nuevaOrden.fecha_asignacion"
               name="oFechaAsignacion"
+              [min]="fechaMinima"
             />
           </div>
         </div>
@@ -276,6 +332,279 @@
           </button>
         </div>
       </form>
+    </div>
+  </div>
+</div>
+
+<div
+  *ngIf="mostrarModalAsignacion"
+  class="modal fade show d-block"
+  tabindex="-1"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="modalAsignacionTitulo"
+  style="background-color: rgba(0, 0, 0, 0.5)"
+>
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header bg-primary text-white">
+        <h5 class="modal-title" id="modalAsignacionTitulo">
+          Asignar técnico a orden #{{ ordenParaAsignar?.id_orden }}
+        </h5>
+        <button
+          type="button"
+          class="btn-close btn-close-white"
+          aria-label="Cerrar"
+          (click)="cerrarModalAsignacion()"
+        ></button>
+      </div>
+      <div class="modal-body">
+        <div *ngIf="mensajeErrorAsignacion" class="alert alert-danger">
+          {{ mensajeErrorAsignacion }}
+        </div>
+        <div *ngIf="cargandoTecnicos" class="text-center text-muted py-3">
+          Cargando técnicos disponibles...
+        </div>
+        <div *ngIf="!cargandoTecnicos && tecnicos.length === 0" class="alert alert-warning mb-0">
+          No hay técnicos activos disponibles.
+        </div>
+        <div *ngIf="!cargandoTecnicos && tecnicos.length > 0">
+          <label for="tecnicoAAsignar" class="form-label fw-bold">Técnico disponible</label>
+          <select
+            id="tecnicoAAsignar"
+            class="form-select"
+            [(ngModel)]="idTecnicoAAsignar"
+            name="tecnicoAAsignar"
+          >
+            <option [ngValue]="null">Seleccionar técnico...</option>
+            <option
+              *ngFor="let tecnico of tecnicos"
+              [ngValue]="tecnico.id_usuario"
+              [disabled]="(tecnico.ordenes_pendientes ?? 0) >= MAX_ORDENES_PENDIENTES"
+            >
+              {{ tecnico.nombre }} {{ tecnico.apellido }} (Carga:
+              {{ tecnico.ordenes_pendientes ?? 0 }}/{{ MAX_ORDENES_PENDIENTES }})
+            </option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" (click)="cerrarModalAsignacion()">
+          Cancelar
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          [disabled]="!idTecnicoAAsignar || cargandoTecnicos || asignandoTecnico"
+          (click)="asignarTecnico()"
+        >
+          {{ asignandoTecnico ? 'Asignando...' : 'Asignar Técnico' }}
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div
+  *ngIf="mostrarModalDetalles && ordenEnDetalle as orden"
+  class="modal fade show d-block"
+  tabindex="-1"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="modalDetallesTitulo"
+  style="background-color: rgba(0, 0, 0, 0.5)"
+>
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header bg-dark text-white">
+        <div>
+          <h5 class="modal-title mb-1" id="modalDetallesTitulo">
+            Detalles de la orden #{{ orden.id_orden }}
+          </h5>
+          <span
+            class="badge"
+            [ngClass]="{
+              'bg-secondary': estadoOrdenEnDetalle === 'pendiente',
+              'bg-info text-dark': estadoOrdenEnDetalle === 'asignada',
+              'bg-warning text-dark': estadoOrdenEnDetalle === 'en_proceso',
+              'bg-success': estadoOrdenEnDetalle === 'finalizada',
+              'bg-danger': estadoOrdenEnDetalle === 'cancelada'
+            }"
+          >
+            {{ estadoOrdenEnDetalle | titlecase }}
+          </span>
+        </div>
+        <button
+          type="button"
+          class="btn-close btn-close-white"
+          aria-label="Cerrar"
+          (click)="cerrarModalDetalles()"
+        ></button>
+      </div>
+      <div class="modal-body">
+        <div
+          *ngIf="notasVisitaSinRespuesta(orden).length > 0"
+          class="alert alert-warning"
+          role="status"
+        >
+          <h6 class="fw-bold">Intento(s) de visita sin respuesta</h6>
+          <p *ngFor="let nota of notasVisitaSinRespuesta(orden)" class="mb-1">
+            {{ nota }}
+          </p>
+        </div>
+        <h6 class="fw-bold text-uppercase text-muted">Datos de la orden</h6>
+        <dl class="row mb-4">
+          <dt class="col-sm-4">Cliente</dt>
+          <dd class="col-sm-8">
+            {{ orden.cliente?.nombre || orden.cliente_nombre }}
+            {{ orden.cliente?.apellido || orden.cliente_apellido }}
+          </dd>
+          <dt class="col-sm-4">Dirección</dt>
+          <dd class="col-sm-8">{{ orden.direccion_trabajo }}</dd>
+          <dt class="col-sm-4">Tipo</dt>
+          <dd class="col-sm-8">{{ orden.tipo | titlecase }}</dd>
+          <dt class="col-sm-4">Descripción</dt>
+          <dd class="col-sm-8">{{ orden.descripcion }}</dd>
+          <dt class="col-sm-4">Creada</dt>
+          <dd class="col-sm-8">{{ orden.fecha_creacion | date: 'dd/MM/yyyy HH:mm' }}</dd>
+          <dt class="col-sm-4">Creada por</dt>
+          <dd class="col-sm-8">
+            {{ orden.creada_por_nombre || orden.creada_por_email || 'No registrado' }}
+            <span *ngIf="orden.creada_por_email" class="text-muted small">
+              ({{ orden.creada_por_email }})
+            </span>
+          </dd>
+        </dl>
+
+        <ng-container [ngSwitch]="estadoOrdenEnDetalle">
+          <section *ngSwitchCase="'pendiente'" class="alert alert-secondary">
+            <h6 class="fw-bold">Aún no tiene un técnico asignado.</h6>
+            <p class="mb-2">
+              Fecha programada de visita:
+              <strong>
+                {{
+                  orden.fecha_asignacion
+                    ? (orden.fecha_asignacion | date: 'dd/MM/yyyy HH:mm')
+                    : 'Sin programar'
+                }}
+              </strong>
+            </p>
+            <button
+              *ngIf="esOrdenAsignable(orden)"
+              type="button"
+              class="btn btn-sm btn-primary"
+              (click)="asignarDesdeDetalles()"
+            >
+              Asignar técnico ahora
+            </button>
+          </section>
+
+          <section *ngSwitchCase="'asignada'" class="alert alert-info">
+            <h6 class="fw-bold">Técnico asignado: {{ nombreTecnico(orden) }}</h6>
+            <p class="mb-1">
+              Orden cargada: {{ orden.fecha_creacion | date: 'dd/MM/yyyy HH:mm' }}
+            </p>
+            <p class="mb-0">
+              Visita programada:
+              {{
+                orden.fecha_asignacion
+                  ? (orden.fecha_asignacion | date: 'dd/MM/yyyy HH:mm')
+                  : 'Sin programar'
+              }}
+            </p>
+          </section>
+
+          <section *ngSwitchCase="'en_proceso'" class="alert alert-warning border-warning">
+            <h6 class="fw-bold">
+              {{ nombreTecnico(orden) }} se encuentra trabajando actualmente en el domicilio.
+            </h6>
+            <p class="mb-1">
+              Inicio del trabajo:
+              {{
+                orden.fecha_inicio
+                  ? (orden.fecha_inicio | date: 'dd/MM/yyyy HH:mm')
+                  : 'No registrado'
+              }}
+            </p>
+            <p class="mb-0">
+              Visita programada:
+              {{
+                orden.fecha_asignacion
+                  ? (orden.fecha_asignacion | date: 'dd/MM/yyyy HH:mm')
+                  : 'Sin programar'
+              }}
+            </p>
+          </section>
+
+          <section *ngSwitchCase="'finalizada'">
+            <div class="alert alert-success">
+              <h6 class="fw-bold">Trabajo completado por {{ nombreTecnico(orden) }}.</h6>
+              <p class="mb-0">
+                Finalizada:
+                {{
+                  orden.fecha_finalizacion
+                    ? (orden.fecha_finalizacion | date: 'dd/MM/yyyy HH:mm:ss')
+                    : 'Fecha no registrada'
+                }}
+              </p>
+            </div>
+            <h6 class="fw-bold">Informe del técnico</h6>
+            <p class="mb-3">{{ orden.solucion_reclamo || 'No se registraron observaciones.' }}</p>
+            <h6 class="fw-bold">Materiales e insumos utilizados</h6>
+            <div
+              *ngIf="orden.materiales_usados?.length; else sinMateriales"
+              class="table-responsive"
+            >
+              <table class="table table-sm table-striped align-middle">
+                <thead>
+                  <tr>
+                    <th>Material</th>
+                    <th class="text-end">Cantidad</th>
+                    <th>Unidad</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr *ngFor="let material of materialesDetallePagina">
+                    <td>{{ material.nombre_producto || ('Producto #' + material.id_producto) }}</td>
+                    <td class="text-end">{{ material.cantidad_usada }}</td>
+                    <td>{{ material.unidad_medida || '—' }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <app-paginacion
+              [totalItems]="orden.materiales_usados?.length || 0"
+              [elementosPorPagina]="elementosPorPagina"
+              [(pagina)]="paginaMaterialesDetalle"
+            ></app-paginacion>
+            <ng-template #sinMateriales>
+              <p class="text-muted mb-0">No se registraron materiales para esta orden.</p>
+            </ng-template>
+          </section>
+
+          <section *ngSwitchCase="'cancelada'" class="alert alert-danger">
+            <h6 class="fw-bold">Orden cancelada.</h6>
+            <p class="mb-1">Técnico asignado: {{ nombreTecnico(orden) }}</p>
+            <p class="mb-1">
+              Observaciones:
+              {{ orden.solucion_reclamo || 'No se registró un motivo de cancelación.' }}
+            </p>
+            <p class="mb-0">
+              Fecha de cierre:
+              {{
+                orden.fecha_finalizacion
+                  ? (orden.fecha_finalizacion | date: 'dd/MM/yyyy HH:mm:ss')
+                  : 'No registrada'
+              }}
+            </p>
+          </section>
+        </ng-container>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" (click)="cerrarModalDetalles()">
+          Cerrar
+        </button>
+      </div>
     </div>
   </div>
 </div>

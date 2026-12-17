@@ -1,8 +1,20 @@
+import { Op, QueryTypes } from "sequelize";
 import Cliente from "../models/Cliente.js";
 import OrdenTrabajo from "../models/OrdenTrabajo.js";
 import Inventario from "../models/inventario.js";
 import Usuario from "../models/Usuario.js";
 import sequelize from "../config/database.js";
+
+const whereStockBajo = () => ({
+  [Op.and]: [
+    { activo: true },
+    sequelize.where(
+      sequelize.col("stock_actual"),
+      Op.lte,
+      sequelize.col("stock_minimo")
+    ),
+  ],
+});
 
 // ================== MÉTRICAS  ==================
 // MASTER (rol 1)
@@ -24,11 +36,7 @@ export const getMetricasMaster = async (req, res) => {
     });
 
     const stockBajo = await Inventario.count({
-      where: sequelize.where(
-        sequelize.col("stock_actual"),
-        "<",
-        sequelize.col("stock_minimo")
-      ),
+      where: whereStockBajo(),
     });
 
     const instalacionesPendientes = await OrdenTrabajo.count({
@@ -127,7 +135,9 @@ export const getMetricasAtencion = async (req, res) => {
 // ================== DETALLES MASTER ==================
 export const getClientesMasterDetalle = async (req, res) => {
   try {
-    const clientes = await Cliente.findAll();
+    const clientes = await Cliente.findAll({
+      order: [["id_cliente", "DESC"]],
+    });
     res.json(clientes);
   } catch (error) {
     console.error("Error detalle clientes master:", error);
@@ -137,10 +147,7 @@ export const getClientesMasterDetalle = async (req, res) => {
 export const getUsuariosMasterDetalle = async (req, res) => {
   try {
     const usuarios = await Usuario.findAll({
-      order: [
-        ["apellido", "ASC"],
-        ["nombre", "ASC"],
-      ],
+      order: [["id_usuario", "DESC"]],
     });
     res.json(usuarios);
   } catch (error) {
@@ -163,7 +170,7 @@ export const getOrdenesTotales = async (req, res) => {
           attributes: ["nombre", "apellido"],
         },
       ],
-      order: [["fecha_creacion", "ASC"]],
+      order: [["id_orden", "DESC"]],
     });
 
     res.json(ordenes);
@@ -180,6 +187,7 @@ export const getOrdenesAbiertasMasterDetalle = async (req, res) => {
       include: [
         { model: Cliente, as: "cliente", attributes: ["nombre", "apellido"] },
       ],
+      order: [["id_orden", "DESC"]],
     });
     res.json(ordenes);
   } catch (error) {
@@ -195,6 +203,7 @@ export const getReclamosAbiertosMasterDetalle = async (req, res) => {
       include: [
         { model: Cliente, as: "cliente", attributes: ["nombre", "apellido"] },
       ],
+      order: [["id_orden", "DESC"]],
     });
     res.json(reclamos);
   } catch (error) {
@@ -206,11 +215,8 @@ export const getReclamosAbiertosMasterDetalle = async (req, res) => {
 export const getStockBajoMasterDetalle = async (req, res) => {
   try {
     const items = await Inventario.findAll({
-      where: sequelize.where(
-        sequelize.col("stock_actual"),
-        "<",
-        sequelize.col("stock_minimo")
-      ),
+      where: whereStockBajo(),
+      order: [["id_producto", "DESC"]],
     });
     res.json(items);
   } catch (error) {
@@ -223,9 +229,49 @@ export const getStockBajoMasterDetalle = async (req, res) => {
 export const getOrdenesTecnicoDetalle = async (req, res) => {
   try {
     const idTecnico = req.usuario.id;
-    const ordenes = await OrdenTrabajo.findAll({
+    const ordenesRaw = await OrdenTrabajo.findAll({
       where: { id_tecnico_asignado: idTecnico },
+      include: [
+        {
+          model: Usuario,
+          as: "tecnico",
+          attributes: ["nombre", "apellido"],
+        },
+      ],
+      order: [["id_orden", "DESC"]],
     });
+    const idsOrdenes = ordenesRaw.map((orden) => orden.id_orden);
+    const materialesPorOrden = new Map();
+
+    if (idsOrdenes.length > 0) {
+      const materiales = await sequelize.query(
+        `SELECT mu.id_orden, mu.id_producto, p.nombre AS nombre_producto,
+                p.unidad_medida, mu.cantidad_usada, mu.fecha_registro
+         FROM materiales_usados AS mu
+         LEFT JOIN inventario AS p ON p.id_producto = mu.id_producto
+         WHERE mu.id_orden IN (:idsOrdenes)
+         ORDER BY mu.fecha_registro ASC`,
+        {
+          replacements: { idsOrdenes },
+          type: QueryTypes.SELECT,
+        }
+      );
+
+      for (const material of materiales) {
+        if (!materialesPorOrden.has(material.id_orden)) {
+          materialesPorOrden.set(material.id_orden, []);
+        }
+        materialesPorOrden.get(material.id_orden).push(material);
+      }
+    }
+
+    const ordenes = ordenesRaw.map((orden) => ({
+      ...orden.toJSON(),
+      tecnico_nombre: orden.tecnico
+        ? `${orden.tecnico.nombre} ${orden.tecnico.apellido}`
+        : null,
+      materiales_usados: materialesPorOrden.get(orden.id_orden) || [],
+    }));
     res.json(ordenes);
   } catch (error) {
     console.error("Error detalle órdenes técnico:", error);
@@ -242,6 +288,7 @@ export const getReclamosTecnicoDetalle = async (req, res) => {
         tipo: "reclamo",
         estado: "pendiente",
       },
+      order: [["id_orden", "DESC"]],
     });
     res.json(reclamos);
   } catch (error) {
@@ -258,6 +305,7 @@ export const getReclamosAtencionDetalle = async (req, res) => {
       include: [
         { model: Cliente, as: "cliente", attributes: ["nombre", "apellido"] },
       ],
+      order: [["id_orden", "DESC"]],
     });
     res.json(reclamos);
   } catch (error) {
@@ -273,6 +321,7 @@ export const getSolicitudesPendientesAtencion = async (req, res) => {
       include: [
         { model: Cliente, as: "cliente", attributes: ["nombre", "apellido"] },
       ],
+      order: [["id_orden", "DESC"]],
     });
     res.json(solicitudes);
   } catch (error) {
@@ -288,6 +337,7 @@ export const getSolicitudesAsignadasAtencion = async (req, res) => {
       include: [
         { model: Cliente, as: "cliente", attributes: ["nombre", "apellido"] },
       ],
+      order: [["id_orden", "DESC"]],
     });
     res.json(solicitudes);
   } catch (error) {

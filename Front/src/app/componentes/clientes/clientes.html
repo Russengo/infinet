@@ -5,6 +5,7 @@
       class="form-control"
       placeholder="Nombre, apellido, DNI, localidad..."
       [(ngModel)]="termino"
+      (input)="paginaActual = 1"
       (keyup.enter)="buscar()"
     />
     <button class="btn btn-primary fw-bold" (click)="buscar()">
@@ -32,7 +33,7 @@
       </tr>
     </thead>
     <tbody>
-      <tr *ngFor="let c of clientes">
+      <tr *ngFor="let c of clientesPagina">
         <ng-container *ngIf="editando === c.id_cliente; else verFila">
           <td><input [(ngModel)]="clienteEdit.nombre" class="form-control form-control-sm" /></td>
           <td><input [(ngModel)]="clienteEdit.apellido" class="form-control form-control-sm" /></td>
@@ -92,6 +93,12 @@
     </tbody>
   </table>
 </div>
+<app-paginacion
+  *ngIf="clientes.length > 0"
+  [totalItems]="clientes.length"
+  [elementosPorPagina]="elementosPorPagina"
+  [(pagina)]="paginaActual"
+></app-paginacion>
 
 <div *ngIf="clientes.length === 0 && mensaje === ''" class="alert alert-info text-center shadow-sm">
   <i class="bi bi-info-circle me-2"></i> No hay clientes que coincidan con la búsqueda.

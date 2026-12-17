@@ -1,12 +1,66 @@
 import OrdenTrabajo from "../models/OrdenTrabajo.js";
 import Usuario from "../models/Usuario.js";
 import Cliente from "../models/Cliente.js";
-import { Op } from "sequelize";
+import { Op, QueryTypes } from "sequelize";
 import db from "../config/database.js"; //Imports para el inventario del terrrrnico
-import { QueryTypes } from "sequelize";
+import StockTecnico from "../models/StockTecnico.js";
 
 const ID_ROL_ADMIN = 1;
 const ESTADOS_PENDIENTES = ["asignada", "en_proceso"];
+
+const obtenerNotasVisitaSinRespuesta = (observaciones) =>
+  String(observaciones || "")
+    .split(/\r?\n/)
+    .filter((linea) => linea.includes("Visita sin respuesta"));
+
+const combinarObservacionesConVisitas = (historial, observacionesNuevas) => {
+  const notasVisita = obtenerNotasVisitaSinRespuesta(historial);
+  const nuevaObservacion =
+    typeof observacionesNuevas === "string" ? observacionesNuevas.trim() : "";
+  return [...notasVisita, nuevaObservacion].filter(Boolean).join("\n\n") || null;
+};
+
+const fechaHoraVisitaLocal = (fecha) => {
+  const partes = new Intl.DateTimeFormat("es-AR", {
+    timeZone: "America/Argentina/Buenos_Aires",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(fecha);
+  const obtenerParte = (tipo) => partes.find((parte) => parte.type === tipo)?.value || "";
+  return `${obtenerParte("day")}/${obtenerParte("month")}/${obtenerParte("year")} ${obtenerParte("hour")}:${obtenerParte("minute")}`;
+};
+
+async function obtenerMaterialesPorOrden(idsOrdenes, transaction) {
+  const materialesPorOrden = new Map();
+  if (idsOrdenes.length === 0) return materialesPorOrden;
+
+  const materiales = await db.query(
+    `SELECT mu.id_orden, mu.id_producto, p.nombre AS nombre_producto,
+            p.unidad_medida, mu.cantidad_usada, mu.fecha_registro
+     FROM materiales_usados AS mu
+     LEFT JOIN inventario AS p ON p.id_producto = mu.id_producto
+     WHERE mu.id_orden IN (:idsOrdenes)
+     ORDER BY mu.fecha_registro ASC`,
+    {
+      replacements: { idsOrdenes },
+      type: QueryTypes.SELECT,
+      transaction,
+    }
+  );
+
+  for (const material of materiales) {
+    if (!materialesPorOrden.has(material.id_orden)) {
+      materialesPorOrden.set(material.id_orden, []);
+    }
+    materialesPorOrden.get(material.id_orden).push(material);
+  }
+
+  return materialesPorOrden;
+}
 
 /**
  * @swagger
@@ -55,9 +109,19 @@ export const getOrdenes = async (req, res) => {
           as: "tecnico",
           attributes: ["nombre", "apellido"],
         },
+        {
+          model: Usuario,
+          as: "atencion",
+          attributes: ["nombre", "apellido", "email"],
+          required: false,
+        },
       ],
-      order: [["fecha_creacion", "DESC"]],
+      order: [["id_orden", "DESC"]],
     });
+
+    const materialesPorOrden = await obtenerMaterialesPorOrden(
+      ordenesRaw.map((orden) => orden.id_orden)
+    );
 
     const ordenes = ordenesRaw.map((o) => ({
       ...o.toJSON(),
@@ -66,6 +130,11 @@ export const getOrdenes = async (req, res) => {
       tecnico_nombre: o.tecnico
         ? `${o.tecnico.nombre} ${o.tecnico.apellido}`
         : null,
+      creada_por_nombre: o.atencion
+        ? `${o.atencion.nombre} ${o.atencion.apellido}`
+        : null,
+      creada_por_email: o.atencion?.email || null,
+      materiales_usados: materialesPorOrden.get(o.id_orden) || [],
     }));
 
     res.json(ordenes);
@@ -107,9 +176,9 @@ export const getOrdenesTecnico = async (req, res) => {
       // Si NO es Admin, filtra estrictamente por el ID del técnico.
       whereClause.id_tecnico_asignado = id_usuario_logueado;
     }
-    // El filtro de estado se aplica para ambos (Admin solo quiere ver las activas)
+    // Include finalized work so technicians can edit their recorded materials.
     whereClause.estado = {
-      [Op.in]: ESTADOS_PENDIENTES,
+      [Op.in]: [...ESTADOS_PENDIENTES, "finalizada", "completada"],
     };
 
     const ordenesRaw = await OrdenTrabajo.findAll({
@@ -127,13 +196,21 @@ export const getOrdenesTecnico = async (req, res) => {
           attributes: ["nombre", "apellido"],
         },
       ],
-      order: [["fecha_asignacion", "ASC"]],
+      order: [["id_orden", "DESC"]],
     });
+
+    const materialesPorOrden = await obtenerMaterialesPorOrden(
+      ordenesRaw.map((orden) => orden.id_orden)
+    );
 
     const ordenes = ordenesRaw.map((o) => ({
       ...o.toJSON(),
       cliente_nombre: o.cliente?.nombre || "",
       cliente_apellido: o.cliente?.apellido || "",
+      tecnico_nombre: o.tecnico
+        ? `${o.tecnico.nombre} ${o.tecnico.apellido}`
+        : null,
+      materiales_usados: materialesPorOrden.get(o.id_orden) || [],
     }));
 
     res.json(ordenes);
@@ -201,6 +278,148 @@ export const getTecnicosCarga = async (req, res) => {
     res
       .status(500)
       .json({ error: "Fallo interno al obtener la carga de trabajo." });
+  }
+};
+
+/**
+ * @swagger
+ * /api/ordenes/{id}/asignar:
+ *   patch:
+ *     summary: Asignar un técnico a una orden pendiente
+ *     tags: [Órdenes de Trabajo]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: integer
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - id_tecnico
+ *             properties:
+ *               id_tecnico:
+ *                 type: integer
+ *     responses:
+ *       200:
+ *         description: Técnico asignado y orden actualizada
+ *       400:
+ *         description: ID inválido o técnico inactivo/inexistente
+ *       404:
+ *         description: Orden no encontrada
+ *       409:
+ *         description: Orden no asignable o carga máxima alcanzada
+ *     security:
+ *       - bearerAuth: []
+ */
+export const asignarTecnicoOrden = async (req, res) => {
+  const idOrden = Number(req.params.id);
+  const idTecnico = Number(req.body?.id_tecnico);
+
+  if (!Number.isInteger(idOrden) || idOrden <= 0) {
+    return res.status(400).json({ error: "El ID de la orden no es válido." });
+  }
+  if (!Number.isInteger(idTecnico) || idTecnico <= 0) {
+    return res.status(400).json({ error: "Debe seleccionar un técnico válido." });
+  }
+
+  try {
+    const ordenAsignada = await db.transaction(async (t) => {
+      const orden = await OrdenTrabajo.findByPk(idOrden, {
+        transaction: t,
+        lock: t.LOCK.UPDATE,
+      });
+
+      if (!orden) {
+        const error = new Error("Orden no encontrada.");
+        error.statusCode = 404;
+        throw error;
+      }
+      if (orden.estado !== "pendiente" || orden.id_tecnico_asignado) {
+        const error = new Error("Solo se pueden asignar órdenes pendientes sin técnico.");
+        error.statusCode = 409;
+        throw error;
+      }
+
+      const tecnico = await Usuario.findOne({
+        where: { id_usuario: idTecnico, id_rol: 2, estado: true },
+        transaction: t,
+        lock: t.LOCK.UPDATE,
+      });
+
+      if (!tecnico) {
+        const error = new Error("El técnico no existe o no está activo.");
+        error.statusCode = 400;
+        throw error;
+      }
+
+      const ordenesPendientes = await OrdenTrabajo.count({
+        where: {
+          id_tecnico_asignado: idTecnico,
+          estado: { [Op.in]: ESTADOS_PENDIENTES },
+        },
+        transaction: t,
+      });
+      if (ordenesPendientes >= 10) {
+        const error = new Error("El técnico ya tiene la carga máxima de órdenes.");
+        error.statusCode = 409;
+        throw error;
+      }
+
+      await orden.update(
+        {
+          id_tecnico_asignado: idTecnico,
+          estado: "asignada",
+        },
+        { transaction: t }
+      );
+
+      const ordenConRelaciones = await OrdenTrabajo.findByPk(idOrden, {
+        include: [
+          { model: Cliente, as: "cliente", attributes: ["nombre", "apellido"] },
+          { model: Usuario, as: "tecnico", attributes: ["nombre", "apellido"] },
+          {
+            model: Usuario,
+            as: "atencion",
+            attributes: ["nombre", "apellido", "email"],
+            required: false,
+          },
+        ],
+        transaction: t,
+      });
+
+      return {
+        ...ordenConRelaciones.toJSON(),
+        cliente_nombre: ordenConRelaciones.cliente?.nombre || "",
+        cliente_apellido: ordenConRelaciones.cliente?.apellido || "",
+        tecnico_nombre: ordenConRelaciones.tecnico
+          ? `${ordenConRelaciones.tecnico.nombre} ${ordenConRelaciones.tecnico.apellido}`
+          : null,
+        creada_por_nombre: ordenConRelaciones.atencion
+          ? `${ordenConRelaciones.atencion.nombre} ${ordenConRelaciones.atencion.apellido}`
+          : null,
+        creada_por_email: ordenConRelaciones.atencion?.email || null,
+        materiales_usados: [],
+      };
+    });
+
+    res.json({
+      mensaje: "Técnico asignado correctamente.",
+      orden: ordenAsignada,
+    });
+  } catch (error) {
+    console.error("Error al asignar técnico:", error);
+    const statusCode = error.statusCode || 500;
+    res.status(statusCode).json({
+      error:
+        statusCode === 500
+          ? "No se pudo asignar el técnico a la orden."
+          : error.message,
+    });
   }
 };
 
@@ -285,6 +504,34 @@ export const createOrden = async (req, res) => {
         .json({ error: "Faltan datos de la orden o el usuario logueado." });
     }
 
+    if (fecha_asignacion) {
+      const fechaVisita = String(fecha_asignacion).slice(0, 10);
+      const [año, mes, dia] = fechaVisita.split("-").map(Number);
+      const fechaValidada = new Date(año, mes - 1, dia);
+      const fechaActual = new Date();
+      const fechaHoy = [
+        fechaActual.getFullYear(),
+        String(fechaActual.getMonth() + 1).padStart(2, "0"),
+        String(fechaActual.getDate()).padStart(2, "0"),
+      ].join("-");
+
+      if (
+        !/^\d{4}-\d{2}-\d{2}$/.test(fechaVisita) ||
+        Number.isNaN(fechaValidada.getTime()) ||
+        fechaValidada.getFullYear() !== año ||
+        fechaValidada.getMonth() !== mes - 1 ||
+        fechaValidada.getDate() !== dia
+      ) {
+        return res.status(400).json({ error: "La Fecha de Visita no es válida." });
+      }
+
+      if (fechaVisita < fechaHoy) {
+        return res
+          .status(400)
+          .json({ error: "La Fecha de Visita no puede ser anterior a hoy." });
+      }
+    }
+
     // Si se asigna un técnico, verifica su carga antes de crear la orden
     if (id_tecnico_asignado) {
       const ordenesAsignadas = await OrdenTrabajo.count({
@@ -319,11 +566,121 @@ export const createOrden = async (req, res) => {
 
     res.status(201).json({
       mensaje: "Orden creada exitosamente.",
-      orden: nuevaOrden,
+      orden: {
+        ...nuevaOrden.toJSON(),
+        creada_por_email: req.usuario.email || null,
+      },
     });
   } catch (error) {
     console.error("Error al crear orden:", error);
     res.status(500).json({ error: "Fallo interno al crear la orden." });
+  }
+};
+
+/**
+ * @swagger
+ * /api/ordenes/{id}/sin-respuesta:
+ *   patch:
+ *     summary: Registrar una visita sin respuesta del cliente
+ *     tags: [Órdenes de Trabajo]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: integer
+ *         description: ID de la orden
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               motivo:
+ *                 type: string
+ *                 maxLength: 300
+ *                 example: "Se tocó timbre, sin moradores"
+ *     responses:
+ *       200:
+ *         description: Visita registrada y orden devuelta a estado asignada
+ *       400:
+ *         description: ID o motivo inválido
+ *       403:
+ *         description: Acceso denegado (no es el técnico asignado)
+ *       500:
+ *         description: Fallo interno al registrar la visita
+ *     security:
+ *       - bearerAuth: []
+ */
+export const registrarVisitaSinRespuesta = async (req, res) => {
+  const idOrden = Number(req.params.id);
+  const idTecnico = Number(req.usuario.id);
+  const motivo = req.body?.motivo;
+
+  if (!Number.isInteger(idOrden) || idOrden <= 0) {
+    return res.status(400).json({ error: "El ID de la orden no es válido." });
+  }
+  if (motivo !== undefined && typeof motivo !== "string") {
+    return res.status(400).json({ error: "El motivo debe ser un texto." });
+  }
+  if (typeof motivo === "string" && motivo.trim().length > 300) {
+    return res.status(400).json({
+      error: "El comentario no puede superar los 300 caracteres.",
+    });
+  }
+
+  try {
+    await db.transaction(async (t) => {
+      const orden = await OrdenTrabajo.findByPk(idOrden, {
+        transaction: t,
+        lock: t.LOCK.UPDATE,
+      });
+
+      if (!orden) {
+        const error = new Error("No se encontró la orden indicada.");
+        error.statusCode = 404;
+        throw error;
+      }
+      if (Number(orden.id_tecnico_asignado) !== idTecnico) {
+        const error = new Error("La orden no está asignada a tu usuario.");
+        error.statusCode = 403;
+        throw error;
+      }
+      if (orden.estado !== "en_proceso") {
+        const error = new Error(
+          "Solo se puede registrar una visita sin respuesta para una orden en proceso."
+        );
+        error.statusCode = 409;
+        throw error;
+      }
+
+      const fechaHora = fechaHoraVisitaLocal(new Date());
+      const comentario = typeof motivo === "string" ? motivo.trim() : "";
+      const nota = `[${fechaHora}] Visita sin respuesta${comentario ? `: ${comentario}` : ""}`;
+      const historialActual = String(orden.solucion_reclamo || "").trim();
+
+      await orden.update(
+        {
+          estado: "asignada",
+          solucion_reclamo: [historialActual, nota].filter(Boolean).join("\n"),
+        },
+        { transaction: t }
+      );
+    });
+
+    res.json({
+      mensaje: "Visita sin respuesta registrada. La orden volvió a estado asignada.",
+    });
+  } catch (error) {
+    console.error("Error al registrar visita sin respuesta:", error);
+    const statusCode = error.statusCode || 500;
+    res.status(statusCode).json({
+      error:
+        statusCode === 500
+          ? "No se pudo registrar la visita sin respuesta."
+          : error.message,
+    });
   }
 };
 
@@ -360,6 +717,17 @@ export const createOrden = async (req, res) => {
  *               materiales:
  *                 type: array
  *                 items:
+ *                   type: object
+ *                   required:
+ *                     - id_producto
+ *                     - cantidad_usada
+ *                   properties:
+ *                     id_producto:
+ *                       type: integer
+ *                       example: 1
+ *                     cantidad_usada:
+ *                       type: integer
+ *                       example: 2
  *     responses:
  *       200:
  *         description: Estado actualizado y stock descontado exitosamente
@@ -375,9 +743,9 @@ export const createOrden = async (req, res) => {
 export const updateEstadoOrden = async (req, res) => {
   try {
     const { id } = req.params;
-    // Agregamos 'materiales' al destructuring del body
     const { estado, solucion_reclamo, materiales } = req.body;
-    const id_tecnico_logueado = req.usuario.id;
+    const idUsuario = Number(req.usuario.id);
+    const idRol = Number(req.usuario.id_rol);
 
     let estadoNormalizado = estado === "completada" ? "finalizada" : estado;
 
@@ -394,68 +762,408 @@ export const updateEstadoOrden = async (req, res) => {
     //Estados
     if (estadoNormalizado === "finalizada") {
       // 1. Validación de Solución
-      if (!solucion_reclamo || solucion_reclamo.length < 5) {
+      if (typeof solucion_reclamo !== "string" || solucion_reclamo.trim().length < 5) {
         return res.status(400).json({
           error:
             "La solución del reclamo es obligatoria para finalizar la orden.",
         });
       }
-      datosAActualizar.solucion_reclamo = solucion_reclamo;
+      if (materiales !== undefined && !Array.isArray(materiales)) {
+        return res.status(400).json({
+          error: "Los materiales deben enviarse como un arreglo.",
+        });
+      }
+      datosAActualizar.solucion_reclamo = solucion_reclamo.trim();
       datosAActualizar.fecha_finalizacion = new Date(); // Usamos fecha actual de JS, Sequelize la formatea
+    }
+    if (estadoNormalizado === "en_proceso") {
+      datosAActualizar.fecha_inicio = new Date();
+    }
+    if (estadoNormalizado === "cancelada") {
+      if (
+        solucion_reclamo !== undefined &&
+        typeof solucion_reclamo !== "string"
+      ) {
+        return res.status(400).json({
+          error: "El motivo de cancelación debe ser un texto.",
+        });
+      }
+      if (typeof solucion_reclamo === "string" && solucion_reclamo.trim().length > 300) {
+        return res.status(400).json({
+          error: "El motivo de cancelación no puede superar los 300 caracteres.",
+        });
+      }
+      datosAActualizar.fecha_finalizacion = new Date();
+      datosAActualizar.solucion_reclamo =
+        typeof solucion_reclamo === "string" && solucion_reclamo.trim()
+          ? solucion_reclamo.trim()
+          : null;
+    }
 
-      // Solo procesamos si hay materiales y si el estado es finalizada
-      if (materiales && materiales.length > 0) {
-        try {
-          for (const item of materiales) {
-            // A) Insertar en materiales_usados
-            await db.query(
-              `INSERT INTO materiales_usados (id_orden, id_producto, cantidad_usada, fecha_registro) 
-                             VALUES (?, ?, ?, NOW())`,
-              {
-                replacements: [id, item.id_producto, item.cantidad_usada],
-                type: QueryTypes.INSERT,
-              }
-            );
+    await db.transaction(async (t) => {
+      const orden = await OrdenTrabajo.findByPk(id, {
+        transaction: t,
+        lock: t.LOCK.UPDATE,
+      });
 
-            // B) Descontar del inventario
-            await db.query(
-              `UPDATE inventario SET stock_actual = stock_actual - ? WHERE id_producto = ?`,
-              {
-                replacements: [item.cantidad_usada, item.id_producto],
-                type: QueryTypes.UPDATE,
-              }
+      if (!orden) {
+        const error = new Error(
+          "No se encontró la orden indicada."
+        );
+        error.statusCode = 404;
+        throw error;
+      }
+
+      if (
+        idRol !== ID_ROL_ADMIN &&
+        Number(orden.id_tecnico_asignado) !== idUsuario
+      ) {
+        const error = new Error(
+          "Acceso denegado. La orden no está asignada a tu usuario."
+        );
+        error.statusCode = 403;
+        throw error;
+      }
+
+      if (estadoNormalizado === "finalizada" || estadoNormalizado === "cancelada") {
+        datosAActualizar.solucion_reclamo = combinarObservacionesConVisitas(
+          orden.solucion_reclamo,
+          datosAActualizar.solucion_reclamo
+        );
+      }
+
+      const idTecnico = Number(orden.id_tecnico_asignado);
+      if (!Number.isInteger(idTecnico) || idTecnico <= 0) {
+        const error = new Error("La orden no tiene un técnico asignado.");
+        error.statusCode = 400;
+        throw error;
+      }
+
+      await orden.update(datosAActualizar, { transaction: t });
+
+      if (estadoNormalizado === "finalizada") {
+        const cantidades = new Map();
+        for (const item of materiales || []) {
+          const idProducto = Number(item?.id_producto);
+          const cantidadUsada = Number(item?.cantidad_usada);
+          if (
+            !Number.isInteger(idProducto) ||
+            idProducto <= 0 ||
+            !Number.isInteger(cantidadUsada) ||
+            cantidadUsada <= 0
+          ) {
+            const error = new Error(
+              "Los materiales deben tener un id_producto válido y una cantidad_usada mayor a cero."
             );
+            error.statusCode = 400;
+            throw error;
           }
-        } catch (invError) {
-          console.error("Error al procesar inventario:", invError);
-          // Opcional: Podrías hacer return res.status(500)... si quieres que falle todo si falla el stock
+          cantidades.set(
+            idProducto,
+            (cantidades.get(idProducto) || 0) + cantidadUsada
+          );
+        }
+
+        const idsProductos = [...cantidades.keys()].sort((a, b) => a - b);
+        const productosActivos = idsProductos.length
+          ? await db.query(
+              `SELECT id_producto FROM inventario
+               WHERE id_producto IN (:idsProductos) AND activo = 1
+               FOR UPDATE`,
+              {
+                replacements: { idsProductos },
+                type: QueryTypes.SELECT,
+                transaction: t,
+              }
+            )
+          : [];
+        const productosActivosIds = new Set(
+          productosActivos.map((producto) => Number(producto.id_producto))
+        );
+
+        for (const idProducto of idsProductos) {
+          if (!productosActivosIds.has(idProducto)) {
+            const error = new Error(
+              `No existe un producto activo con id_producto ${idProducto}.`
+            );
+            error.statusCode = 400;
+            throw error;
+          }
+
+          const stockTecnico = await StockTecnico.findOne({
+            where: { id_tecnico: idTecnico, id_producto: idProducto },
+            transaction: t,
+            lock: t.LOCK.UPDATE,
+          });
+          const stockDisponible = Number(stockTecnico?.cantidad || 0);
+          const cantidadUsada = cantidades.get(idProducto);
+
+          if (stockDisponible < cantidadUsada) {
+            const error = new Error(
+              `Stock insuficiente en la camioneta para el producto ${idProducto}. Disponible: ${stockDisponible}, requerido: ${cantidadUsada}.`
+            );
+            error.statusCode = 400;
+            throw error;
+          }
+
+          await stockTecnico.update(
+            { cantidad: stockDisponible - cantidadUsada },
+            { transaction: t }
+          );
+
+          await db.query(
+            `INSERT INTO materiales_usados (id_orden, id_producto, cantidad_usada, fecha_registro)
+             VALUES (?, ?, ?, NOW())`,
+            {
+              replacements: [id, idProducto, cantidadUsada],
+              type: QueryTypes.INSERT,
+              transaction: t,
+            }
+          );
         }
       }
-    }
-
-    // --- Actualización de la oredn por Squelize
-    const [filasActualizadas] = await OrdenTrabajo.update(datosAActualizar, {
-      where: {
-        id_orden: id,
-        // Solo el técnico asignado puede cambiar su orden
-        id_tecnico_asignado: id_tecnico_logueado,
-      },
     });
 
-    if (filasActualizadas === 0) {
-      return res.status(403).json({
-        error:
-          "Acceso denegado. La orden no existe o no está asignada a tu usuario.",
-      });
-    }
-
     res.json({
-      mensaje: "Estado de orden actualizado exitosamente y stock descontado.",
+      mensaje: "Estado de orden actualizado exitosamente.",
     });
   } catch (error) {
     console.error("Error al actualizar estado:", error);
-    res
-      .status(500)
-      .json({ error: "Fallo interno al actualizar el estado de la orden." });
+    const statusCode = error.statusCode || 500;
+    res.status(statusCode).json({
+      error:
+        statusCode === 500
+          ? "Fallo interno al actualizar el estado de la orden."
+          : error.message,
+    });
+  }
+};
+
+export const editarOrdenFinalizada = async (req, res) => {
+  const { id } = req.params;
+  const { solucion_reclamo, materiales } = req.body || {};
+  const idUsuario = Number(req.usuario.id);
+  const idRol = Number(req.usuario.id_rol);
+
+  if (typeof solucion_reclamo !== "string" || solucion_reclamo.trim().length < 5) {
+    return res.status(400).json({
+      error: "La solución del reclamo debe tener al menos 5 caracteres.",
+    });
+  }
+
+  if (!Array.isArray(materiales)) {
+    return res.status(400).json({
+      error: "La lista de materiales es obligatoria y debe ser un arreglo.",
+    });
+  }
+
+  try {
+    await db.transaction(async (t) => {
+      const orden = await OrdenTrabajo.findByPk(id, {
+        transaction: t,
+        lock: t.LOCK.UPDATE,
+      });
+
+      if (!orden) {
+        const error = new Error("No se encontró la orden indicada.");
+        error.statusCode = 404;
+        throw error;
+      }
+
+      if (!["finalizada", "completada"].includes(orden.estado)) {
+        const error = new Error("Solo se pueden editar órdenes finalizadas.");
+        error.statusCode = 400;
+        throw error;
+      }
+
+      if (
+        idRol !== ID_ROL_ADMIN &&
+        Number(orden.id_tecnico_asignado) !== idUsuario
+      ) {
+        const error = new Error(
+          "Solo el técnico asignado o un usuario Master puede editar esta orden."
+        );
+        error.statusCode = 403;
+        throw error;
+      }
+
+      const materialesAnteriores = await db.query(
+        `SELECT id_producto, cantidad_usada
+         FROM materiales_usados
+         WHERE id_orden = ?
+         FOR UPDATE`,
+        {
+          replacements: [id],
+          type: QueryTypes.SELECT,
+          transaction: t,
+        }
+      );
+
+      const cantidadesAnteriores = new Map();
+      for (const material of materialesAnteriores) {
+        const idProducto = Number(material.id_producto);
+        const cantidad = Number(material.cantidad_usada);
+        cantidadesAnteriores.set(
+          idProducto,
+          (cantidadesAnteriores.get(idProducto) || 0) + cantidad
+        );
+      }
+
+      const cantidadesNuevas = new Map();
+      for (const material of materiales) {
+        const idProducto = Number(material?.id_producto);
+        const cantidad = Number(material?.cantidad_usada);
+        if (
+          !Number.isInteger(idProducto) ||
+          idProducto <= 0 ||
+          !Number.isInteger(cantidad) ||
+          cantidad <= 0
+        ) {
+          const error = new Error(
+            "Cada material debe incluir un id_producto válido y una cantidad_usada entera mayor a cero."
+          );
+          error.statusCode = 400;
+          throw error;
+        }
+        cantidadesNuevas.set(
+          idProducto,
+          (cantidadesNuevas.get(idProducto) || 0) + cantidad
+        );
+      }
+
+      const idsProductos = [
+        ...new Set([
+          ...cantidadesAnteriores.keys(),
+          ...cantidadesNuevas.keys(),
+        ]),
+      ].sort((a, b) => a - b);
+      const idTecnico = Number(orden.id_tecnico_asignado);
+      const productos = idsProductos.length
+        ? await db.query(
+            `SELECT id_producto, activo
+             FROM inventario
+             WHERE id_producto IN (:idsProductos)
+             FOR UPDATE`,
+            {
+              replacements: { idsProductos },
+              type: QueryTypes.SELECT,
+              transaction: t,
+            }
+          )
+        : [];
+      const productosPorId = new Map(
+        productos.map((producto) => [Number(producto.id_producto), producto])
+      );
+
+      for (const idProducto of idsProductos) {
+        if (!productosPorId.has(idProducto)) {
+          const error = new Error(
+            `No se encontró el producto ${idProducto} para reconciliar el stock.`
+          );
+          error.statusCode = 400;
+          throw error;
+        }
+      }
+
+      for (const idProducto of idsProductos) {
+        const anterior = cantidadesAnteriores.get(idProducto) || 0;
+        const nuevo = cantidadesNuevas.get(idProducto) || 0;
+        const diferencia = nuevo - anterior;
+        if (diferencia === 0) continue;
+
+        const producto = productosPorId.get(idProducto);
+        if (!Number.isInteger(idTecnico) || idTecnico <= 0) {
+          const error = new Error(
+            "La orden no tiene un técnico asignado para ajustar el stock."
+          );
+          error.statusCode = 400;
+          throw error;
+        }
+        const stockTecnico = await StockTecnico.findOne({
+          where: { id_tecnico: idTecnico, id_producto: idProducto },
+          transaction: t,
+          lock: t.LOCK.UPDATE,
+        });
+        if (diferencia > 0) {
+          if (Number(producto.activo) !== 1) {
+            const error = new Error(
+              `El producto ${idProducto} está inactivo y no puede agregarse a la orden.`
+            );
+            error.statusCode = 400;
+            throw error;
+          }
+          const stockDisponible = Number(stockTecnico?.cantidad || 0);
+          if (stockDisponible < diferencia) {
+            const error = new Error(
+              `Stock insuficiente en la camioneta para el producto ${idProducto}. Disponible: ${stockDisponible}, requerido: ${diferencia}.`
+            );
+            error.statusCode = 400;
+            throw error;
+          }
+
+          await stockTecnico.update(
+            { cantidad: stockDisponible - diferencia },
+            { transaction: t }
+          );
+        } else {
+          const cantidadDevuelta = Math.abs(diferencia);
+          if (stockTecnico) {
+            await stockTecnico.update(
+              { cantidad: Number(stockTecnico.cantidad) + cantidadDevuelta },
+              { transaction: t }
+            );
+          } else {
+            await StockTecnico.create(
+              {
+                id_tecnico: idTecnico,
+                id_producto: idProducto,
+                cantidad: cantidadDevuelta,
+              },
+              { transaction: t }
+            );
+          }
+        }
+      }
+
+      await db.query("DELETE FROM materiales_usados WHERE id_orden = ?", {
+        replacements: [id],
+        type: QueryTypes.DELETE,
+        transaction: t,
+      });
+
+      for (const [idProducto, cantidad] of cantidadesNuevas) {
+        await db.query(
+          `INSERT INTO materiales_usados
+             (id_orden, id_producto, cantidad_usada, fecha_registro)
+           VALUES (?, ?, ?, NOW())`,
+          {
+            replacements: [id, idProducto, cantidad],
+            type: QueryTypes.INSERT,
+            transaction: t,
+          }
+        );
+      }
+
+      await orden.update(
+        {
+          solucion_reclamo: combinarObservacionesConVisitas(
+            orden.solucion_reclamo,
+            solucion_reclamo
+          ),
+        },
+        { transaction: t }
+      );
+    });
+
+    res.json({ mensaje: "Orden finalizada actualizada correctamente." });
+  } catch (error) {
+    console.error("Error al editar orden finalizada:", error);
+    const statusCode = error.statusCode || 500;
+    res.status(statusCode).json({
+      error:
+        statusCode === 500
+          ? "Fallo interno al editar la orden finalizada."
+          : error.message,
+    });
   }
 };

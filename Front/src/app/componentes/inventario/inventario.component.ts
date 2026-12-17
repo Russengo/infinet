@@ -2,24 +2,41 @@ import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { InventarioService } from '../../services/inventario.service';
+import { PaginacionComponent } from '../paginacion.component';
+import { AuthService } from '../../services/auth.service';
 
 @Component({
   selector: 'app-inventario',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, PaginacionComponent],
   templateUrl: './inventario.component.html',
   styleUrls: ['./inventario.component.css'],
 })
 export class InventarioComponent implements OnInit {
+  readonly elementosPorPagina = 20;
+  paginaProductos = 1;
+  paginaAlertas = 1;
+  paginaStockTecnicos = 1;
   listaProductos: any[] = [];
   alertas: any[] = [];
+  stockTecnicos: any[] = [];
   cargando: boolean = false;
+  cargandoStockTecnicos = false;
+  esMaster = false;
+  errorStockTecnicos = '';
+  mostrarModalStockCamioneta = false;
+  tecnicoSeleccionado: any = null;
 
   mostrarAlertas: boolean = false;
 
   // Lógica del modal
   mostrarModal: boolean = false;
   mensaje: string = '';
+  mostrarModalAgregarStock = false;
+  productoParaAgregarStock: any = null;
+  cantidadStockIngresado = 0;
+  agregandoStock = false;
+  errorAgregarStock = '';
 
   productoActual: any = {
     id_producto: null,
@@ -30,18 +47,76 @@ export class InventarioComponent implements OnInit {
     unidad_medida: 'Unidades',
   };
 
-  constructor(private inventarioService: InventarioService) {}
+  constructor(
+    private inventarioService: InventarioService,
+    private authService: AuthService
+  ) {}
+
+  get productosPagina(): any[] {
+    const inicio = (this.paginaProductos - 1) * this.elementosPorPagina;
+    return this.listaProductos.slice(inicio, inicio + this.elementosPorPagina);
+  }
+
+  get alertasPagina(): any[] {
+    const inicio = (this.paginaAlertas - 1) * this.elementosPorPagina;
+    return this.alertas.slice(inicio, inicio + this.elementosPorPagina);
+  }
+
+  get stockTecnicosPagina(): any[] {
+    const inicio = (this.paginaStockTecnicos - 1) * this.elementosPorPagina;
+    return this.stockTecnicos.slice(inicio, inicio + this.elementosPorPagina);
+  }
+
+  get cantidadStockIngresadoValida(): boolean {
+    const cantidad = Number(this.cantidadStockIngresado);
+    return Number.isInteger(cantidad) && cantidad > 0;
+  }
+
+  private ajustarPagina(totalItems: number, paginaActual: number): number {
+    const ultimaPagina = Math.max(1, Math.ceil(totalItems / this.elementosPorPagina));
+    return Math.min(paginaActual, ultimaPagina);
+  }
 
   ngOnInit(): void {
+    this.esMaster = this.authService.getRolUsuario() === 1;
     this.cargarInventario();
     this.cargarAlertas();
+    if (this.esMaster) this.cargarStockTecnicos();
+  }
+
+  cargarStockTecnicos(): void {
+    this.cargandoStockTecnicos = true;
+    this.errorStockTecnicos = '';
+    this.inventarioService.getStockTecnicos().subscribe({
+      next: (data) => {
+        this.stockTecnicos = data.sort(
+          (a, b) => Number(b.id_tecnico) - Number(a.id_tecnico)
+        );
+        this.paginaStockTecnicos = this.ajustarPagina(
+          this.stockTecnicos.length,
+          this.paginaStockTecnicos
+        );
+        this.cargandoStockTecnicos = false;
+      },
+      error: (err) => {
+        this.cargandoStockTecnicos = false;
+        this.errorStockTecnicos =
+          err.error?.error || 'No se pudo cargar el stock de las camionetas.';
+      },
+    });
   }
 
   cargarInventario() {
     this.cargando = true;
     this.inventarioService.getProductos().subscribe(
       (data: any) => {
-        this.listaProductos = data;
+        this.listaProductos = data.sort(
+          (a: any, b: any) => Number(b.id_producto) - Number(a.id_producto)
+        );
+        this.paginaProductos = this.ajustarPagina(
+          this.listaProductos.length,
+          this.paginaProductos
+        );
         this.cargando = false;
       },
       (error) => {
@@ -56,7 +131,10 @@ export class InventarioComponent implements OnInit {
       (data: any) => {
         console.log('ALERTAS DESDE API:', data);
 
-        this.alertas = data;
+        this.alertas = data.sort(
+          (a: any, b: any) => Number(b.id_alerta) - Number(a.id_alerta)
+        );
+        this.paginaAlertas = this.ajustarPagina(this.alertas.length, this.paginaAlertas);
         if (this.alertas.length === 0) {
           this.mostrarAlertas = false;
         }
@@ -85,6 +163,60 @@ export class InventarioComponent implements OnInit {
   editarProducto(item: any) {
     this.productoActual = { ...item };
     this.mostrarModal = true;
+  }
+
+  abrirModalAgregarStock(producto: any): void {
+    this.productoParaAgregarStock = producto;
+    this.cantidadStockIngresado = 0;
+    this.errorAgregarStock = '';
+    this.mostrarModalAgregarStock = true;
+  }
+
+  cerrarModalAgregarStock(): void {
+    this.mostrarModalAgregarStock = false;
+    this.productoParaAgregarStock = null;
+    this.cantidadStockIngresado = 0;
+    this.errorAgregarStock = '';
+  }
+
+  confirmarAgregarStock(): void {
+    if (!this.productoParaAgregarStock || !this.cantidadStockIngresadoValida) {
+      this.errorAgregarStock = 'Ingresa una cantidad entera mayor a cero.';
+      return;
+    }
+
+    this.agregandoStock = true;
+    this.errorAgregarStock = '';
+    this.inventarioService
+      .agregarStock(
+        Number(this.productoParaAgregarStock.id_producto),
+        Number(this.cantidadStockIngresado)
+      )
+      .subscribe({
+        next: () => {
+          this.agregandoStock = false;
+          this.cerrarModalAgregarStock();
+          this.cargarInventario();
+          this.cargarAlertas();
+          this.mensaje = 'Stock ingresado correctamente.';
+          setTimeout(() => (this.mensaje = ''), 5000);
+        },
+        error: (err) => {
+          this.agregandoStock = false;
+          this.errorAgregarStock =
+            err.error?.error || 'No se pudo agregar el stock al producto.';
+        },
+      });
+  }
+
+  verStockCamioneta(tecnico: any): void {
+    this.tecnicoSeleccionado = tecnico;
+    this.mostrarModalStockCamioneta = true;
+  }
+
+  cerrarModalStockCamioneta(): void {
+    this.mostrarModalStockCamioneta = false;
+    this.tecnicoSeleccionado = null;
   }
 
   cerrarModal() {

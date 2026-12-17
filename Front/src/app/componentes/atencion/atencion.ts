@@ -6,28 +6,50 @@ import { Cliente } from '../../models/cliente';
 import { OrdenTrabajo } from '../../models/orden-trabajo';
 import { Tecnico } from '../../models/tecnico';
 import { ChangeDetectorRef } from '@angular/core';
+import { PaginacionComponent } from '../paginacion.component';
 
 @Component({
   selector: 'app-atencion-cliente',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, PaginacionComponent],
   templateUrl: './atencion.html',
   styleUrls: ['./atencion.css'],
 })
 export class AtencionClienteComponent implements OnInit {
   clientes: Cliente[] = [];
+  clientesFiltrados: Cliente[] = [];
   tecnicos: Tecnico[] = [];
   misOrdenes: OrdenTrabajo[] = [];
+  readonly elementosPorPagina = 20;
+  paginaMisOrdenes = 1;
+  paginaClientesFiltrados = 1;
+  paginaMaterialesDetalle = 1;
 
   nuevoCliente: Cliente = this.getNewClienteModel();
   nuevaOrden: OrdenTrabajo = this.getNewOrdenModel();
+  clienteBusqueda = '';
+  mostrarResultadosClientes = false;
+  readonly fechaMinima = this.getFechaHoy();
 
   mostrarFormularioCliente: boolean = false;
   mostrarFormularioOrden: boolean = false;
+  mostrarModalAsignacion: boolean = false;
+  mostrarModalDetalles: boolean = false;
   errorMessage: string | null = null;
+  mensajeErrorAsignacion: string | null = null;
   mensaje: string = '';
+  ordenParaAsignar: OrdenTrabajo | null = null;
+  ordenEnDetalle: OrdenTrabajo | null = null;
+  idTecnicoAAsignar: number | null = null;
+  cargandoTecnicos = false;
+  asignandoTecnico = false;
 
   readonly MAX_ORDENES_PENDIENTES = 10;
+
+  get estadoOrdenEnDetalle(): string {
+    const estado = (this.ordenEnDetalle?.estado ?? '').trim().toLowerCase().replace(/\s+/g, '_');
+    return estado === 'completada' ? 'finalizada' : estado;
+  }
 
   // ID del usuario logueado
   private readonly idUsuarioLogueado = 10;
@@ -60,7 +82,66 @@ export class AtencionClienteComponent implements OnInit {
       direccion_trabajo: '',
       estado: 'pendiente',
       fecha_creacion: new Date(),
+      fecha_asignacion: null,
     } as OrdenTrabajo;
+  }
+
+  private getFechaHoy(): string {
+    const hoy = new Date();
+    const año = hoy.getFullYear();
+    const mes = String(hoy.getMonth() + 1).padStart(2, '0');
+    const dia = String(hoy.getDate()).padStart(2, '0');
+    return `${año}-${mes}-${dia}`;
+  }
+
+  private normalizarTexto(texto: string): string {
+    return texto
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+  }
+
+  get misOrdenesPagina(): OrdenTrabajo[] {
+    const inicio = (this.paginaMisOrdenes - 1) * this.elementosPorPagina;
+    return this.misOrdenes.slice(inicio, inicio + this.elementosPorPagina);
+  }
+
+  get clientesFiltradosPagina(): Cliente[] {
+    const inicio = (this.paginaClientesFiltrados - 1) * this.elementosPorPagina;
+    return this.clientesFiltrados.slice(inicio, inicio + this.elementosPorPagina);
+  }
+
+  get materialesDetallePagina(): NonNullable<OrdenTrabajo['materiales_usados']> {
+    const materiales = this.ordenEnDetalle?.materiales_usados || [];
+    const inicio = (this.paginaMaterialesDetalle - 1) * this.elementosPorPagina;
+    return materiales.slice(inicio, inicio + this.elementosPorPagina);
+  }
+
+  private ajustarPaginaOrdenes(totalItems: number): void {
+    const ultimaPagina = Math.max(1, Math.ceil(totalItems / this.elementosPorPagina));
+    this.paginaMisOrdenes = Math.min(this.paginaMisOrdenes, ultimaPagina);
+  }
+
+  filtrarClientes(consulta: string): void {
+    this.paginaClientesFiltrados = 1;
+    const busqueda = this.normalizarTexto(consulta.trim());
+    this.nuevaOrden.id_cliente = 0;
+    this.nuevaOrden.direccion_trabajo = '';
+    this.clientesFiltrados = this.clientes.filter((cliente) => {
+      const nombre = this.normalizarTexto(cliente.nombre);
+      const apellido = this.normalizarTexto(cliente.apellido);
+      return nombre.includes(busqueda) || apellido.includes(busqueda);
+    });
+    this.mostrarResultadosClientes = true;
+  }
+
+  onClienteSeleccionado(cliente: Cliente): void {
+    this.nuevaOrden.id_cliente = cliente.id_cliente;
+    this.nuevaOrden.direccion_trabajo = cliente.direccion;
+    this.clienteBusqueda = `${cliente.nombre} ${cliente.apellido}`;
+    this.clientesFiltrados = [cliente];
+    this.paginaClientesFiltrados = 1;
+    this.mostrarResultadosClientes = false;
   }
 
   cargarDatosIniciales(): void {
@@ -68,7 +149,10 @@ export class AtencionClienteComponent implements OnInit {
 
     // Cargar Clientes
     this.atencionService.getClientes().subscribe({
-      next: (data) => (this.clientes = data),
+      next: (data) => {
+        this.clientes = data.sort((a, b) => Number(b.id_cliente) - Number(a.id_cliente));
+        this.clientesFiltrados = this.clientes;
+      },
       error: (err) => (this.errorMessage = 'Error cargando clientes.'),
     });
 
@@ -81,10 +165,12 @@ export class AtencionClienteComponent implements OnInit {
     // Cargar TODAS las órdenes y filtrar por usuario logueado
     this.atencionService.getTodasLasOrdenes().subscribe({
       next: (data) => {
-        console.log('✅ Todas las órdenes recibidas:', data);
+        const ordenes = data.sort((a, b) => Number(b.id_orden) - Number(a.id_orden));
+        console.log('✅ Todas las órdenes recibidas:', ordenes);
         console.log('🔐 ID usuario logueado:', this.idUsuarioLogueado);
 
-        this.misOrdenes = data;
+        this.misOrdenes = ordenes;
+        this.ajustarPaginaOrdenes(this.misOrdenes.length);
 
         console.log('📌 Órdenes filtradas para mostrar:', this.misOrdenes);
       },
@@ -104,7 +190,9 @@ export class AtencionClienteComponent implements OnInit {
         const clienteCreado = res.cliente;
         this.mensaje = `Cliente registrado con éxito.`;
         setTimeout(() => (this.mensaje = ''), 8000);
-        this.clientes.push(clienteCreado);
+        this.clientes = [...this.clientes, clienteCreado].sort(
+          (a, b) => Number(b.id_cliente) - Number(a.id_cliente)
+        );
         this.mostrarFormularioCliente = false;
         this.nuevoCliente = this.getNewClienteModel();
       },
@@ -121,7 +209,119 @@ export class AtencionClienteComponent implements OnInit {
       return;
     }
     this.nuevaOrden = this.getNewOrdenModel();
+    this.clienteBusqueda = '';
+    this.clientesFiltrados = this.clientes;
+    this.mostrarResultadosClientes = false;
     this.mostrarFormularioOrden = true;
+  }
+
+  esOrdenAsignable(orden: OrdenTrabajo): boolean {
+    return orden.estado === 'pendiente' && !orden.id_tecnico_asignado;
+  }
+
+  abrirModalAsignacion(orden: OrdenTrabajo): void {
+    if (!this.esOrdenAsignable(orden)) return;
+
+    this.ordenParaAsignar = orden;
+    this.idTecnicoAAsignar = null;
+    this.mensajeErrorAsignacion = null;
+    this.mostrarModalAsignacion = true;
+    this.cargandoTecnicos = true;
+
+    this.atencionService.getTecnicosDisponibles().subscribe({
+      next: (tecnicos) => {
+        this.tecnicos = tecnicos;
+        this.cargandoTecnicos = false;
+      },
+      error: (err) => {
+        console.error('Error cargando técnicos disponibles:', err);
+        this.mensajeErrorAsignacion = 'No se pudieron cargar los técnicos disponibles.';
+        this.cargandoTecnicos = false;
+      },
+    });
+  }
+
+  cerrarModalAsignacion(): void {
+    this.mostrarModalAsignacion = false;
+    this.ordenParaAsignar = null;
+    this.idTecnicoAAsignar = null;
+    this.mensajeErrorAsignacion = null;
+  }
+
+  asignarTecnico(): void {
+    if (!this.ordenParaAsignar || !this.idTecnicoAAsignar) {
+      this.mensajeErrorAsignacion = 'Selecciona un técnico para continuar.';
+      return;
+    }
+
+    this.asignandoTecnico = true;
+    this.mensajeErrorAsignacion = null;
+    this.atencionService
+      .asignarTecnicoOrden(this.ordenParaAsignar.id_orden, this.idTecnicoAAsignar)
+      .subscribe({
+        next: ({ orden }) => {
+          this.misOrdenes = this.misOrdenes
+            .map((actual) => (actual.id_orden === orden.id_orden ? orden : actual))
+            .sort((a, b) => Number(b.id_orden) - Number(a.id_orden));
+          this.mensaje = `Técnico ${orden.tecnico_nombre || ''} asignado a la orden #${orden.id_orden}.`;
+          this.cerrarModalAsignacion();
+          this.asignandoTecnico = false;
+
+          this.atencionService.getTecnicosDisponibles().subscribe({
+            next: (tecnicos) => (this.tecnicos = tecnicos),
+            error: (err) => console.error('Error actualizando carga de técnicos:', err),
+          });
+        },
+        error: (err) => {
+          this.mensajeErrorAsignacion =
+            err.error?.error || 'No se pudo asignar el técnico a la orden.';
+          this.asignandoTecnico = false;
+        },
+      });
+  }
+
+  verDetalles(orden: OrdenTrabajo): void {
+    this.ordenEnDetalle = orden;
+    this.paginaMaterialesDetalle = 1;
+    this.mostrarModalDetalles = true;
+  }
+
+  cerrarModalDetalles(): void {
+    this.mostrarModalDetalles = false;
+    this.ordenEnDetalle = null;
+    this.paginaMaterialesDetalle = 1;
+  }
+
+  asignarDesdeDetalles(): void {
+    if (!this.ordenEnDetalle) return;
+    const orden = this.ordenEnDetalle;
+    this.cerrarModalDetalles();
+    this.abrirModalAsignacion(orden);
+  }
+
+  nombreTecnico(orden: OrdenTrabajo): string {
+    if (orden.tecnico) {
+      return `${orden.tecnico.nombre} ${orden.tecnico.apellido}`;
+    }
+    return orden.tecnico_nombre || 'Sin asignar';
+  }
+
+  notasVisitaSinRespuesta(orden: OrdenTrabajo): string[] {
+    return (orden.solucion_reclamo || '')
+      .split(/\r?\n/)
+      .filter((nota) => nota.includes('Visita sin respuesta'));
+  }
+
+  tieneVisitaSinRespuesta(orden: OrdenTrabajo): boolean {
+    return this.notasVisitaSinRespuesta(orden).length > 0;
+  }
+
+  mostrarIndicadorVisitaSinRespuesta(orden: OrdenTrabajo): boolean {
+    const estado = (orden.estado || '').trim().toLowerCase().replace(/\s+/g, '_');
+    return (
+      !['finalizada', 'completada', 'cancelada'].includes(estado) &&
+      this.tieneVisitaSinRespuesta(orden)
+    );
   }
 
   guardarOrden(): void {
@@ -130,6 +330,14 @@ export class AtencionClienteComponent implements OnInit {
     // Validaciones de datos obligatorios
     if (!this.nuevaOrden.id_cliente || !this.nuevaOrden.descripcion) {
       this.errorMessage = 'Debe seleccionar un cliente y describir la orden.';
+      return;
+    }
+
+    if (
+      this.nuevaOrden.fecha_asignacion &&
+      String(this.nuevaOrden.fecha_asignacion).slice(0, 10) < this.fechaMinima
+    ) {
+      this.errorMessage = 'La Fecha de Visita no puede ser anterior a hoy.';
       return;
     }
 
@@ -170,7 +378,10 @@ export class AtencionClienteComponent implements OnInit {
         this.mensaje = `Orden creada y ${ordenCreada.estado}.`;
         setTimeout(() => (this.mensaje = ''), 8000);
 
-        this.misOrdenes = [ordenCreada, ...this.misOrdenes];
+        this.misOrdenes = [...this.misOrdenes, ordenCreada].sort(
+          (a, b) => Number(b.id_orden) - Number(a.id_orden)
+        );
+        this.paginaMisOrdenes = 1;
         this.cdr.detectChanges();
         this.mostrarFormularioOrden = false;
 
@@ -192,12 +403,4 @@ export class AtencionClienteComponent implements OnInit {
     return `Carga: ${carga}/${this.MAX_ORDENES_PENDIENTES}`;
   }
 
-  onClienteSeleccionado(id_cliente: number) {
-    const cliente = this.clientes.find((c) => c.id_cliente === id_cliente);
-    if (cliente) {
-      this.nuevaOrden.direccion_trabajo = cliente.direccion;
-    } else {
-      this.nuevaOrden.direccion_trabajo = '';
-    }
-  }
 }

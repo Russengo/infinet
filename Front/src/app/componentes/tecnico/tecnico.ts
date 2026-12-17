@@ -2,6 +2,7 @@ import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common'; // *ngFor, *ngIf
 import { FormsModule } from '@angular/forms'; // [(ngModel)]
 import { TecnicoService } from '../../services/tecnico';
+import { PaginacionComponent } from '../paginacion.component';
 
 export interface Tecnico {
   id_usuario: number;
@@ -19,11 +20,13 @@ export interface Tecnico {
 @Component({
   selector: 'app-tecnico',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, PaginacionComponent],
   templateUrl: './tecnico.html',
   styleUrls: ['./tecnico.css'],
 })
 export class TecnicoComponent implements OnInit {
+  readonly elementosPorPagina = 20;
+  paginaActual = 1;
   tecnicos: Tecnico[] = [];
   tecnicoSeleccionado: Tecnico | null = null;
   mostrarFormulario: boolean = false;
@@ -31,6 +34,16 @@ export class TecnicoComponent implements OnInit {
   mensaje: string = '';
 
   constructor(private tecnicoService: TecnicoService) {}
+
+  get tecnicosPagina(): Tecnico[] {
+    const inicio = (this.paginaActual - 1) * this.elementosPorPagina;
+    return this.tecnicos.slice(inicio, inicio + this.elementosPorPagina);
+  }
+
+  private ajustarPagina(totalItems: number): void {
+    const ultimaPagina = Math.max(1, Math.ceil(totalItems / this.elementosPorPagina));
+    this.paginaActual = Math.min(this.paginaActual, ultimaPagina);
+  }
 
   ngOnInit(): void {
     this.cargarTecnicos();
@@ -40,10 +53,13 @@ export class TecnicoComponent implements OnInit {
     this.errorMessage = null;
     this.tecnicoService.getTecnicos().subscribe({
       next: (data: Tecnico[]) => {
-        this.tecnicos = data;
+        this.tecnicos = data.sort((a, b) => Number(b.id_usuario) - Number(a.id_usuario));
+        this.ajustarPagina(this.tecnicos.length);
       },
       error: (err: any) => {
         console.error('Error al cargar técnicos:', err);
+        this.tecnicos = [];
+        this.ajustarPagina(0);
         this.errorMessage =
           'Error al cargar los datos. Verifique la conexión al backend y la autenticación.';
       },

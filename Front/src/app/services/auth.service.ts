@@ -7,7 +7,7 @@ import { jwtDecode } from 'jwt-decode';
   providedIn: 'root',
 })
 export class AuthService {
-private baseUrl = window.location.hostname === 'localhost' 
+private baseUrl = ['localhost', '127.0.0.1'].includes(window.location.hostname)
     ? 'http://localhost:3000/api/usuarios' 
     : 'https://proyectofinal-programacion.onrender.com/api/usuarios';
     constructor(private http: HttpClient) {}
