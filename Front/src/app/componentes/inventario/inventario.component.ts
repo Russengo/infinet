@@ -32,6 +32,8 @@ export class InventarioComponent implements OnInit {
   // Lógica del modal
   mostrarModal: boolean = false;
   mensaje: string = '';
+  errorGuardar = '';
+  guardando = false;
   mostrarModalAgregarStock = false;
   productoParaAgregarStock: any = null;
   cantidadStockIngresado = 0;
@@ -157,11 +159,13 @@ export class InventarioComponent implements OnInit {
       stock_minimo: 0,
       unidad_medida: 'Unidades',
     };
+    this.errorGuardar = '';
     this.mostrarModal = true;
   }
 
   editarProducto(item: any) {
     this.productoActual = { ...item };
+    this.errorGuardar = '';
     this.mostrarModal = true;
   }
 
@@ -220,36 +224,75 @@ export class InventarioComponent implements OnInit {
   }
 
   cerrarModal() {
+    if (this.guardando) return;
     this.mostrarModal = false;
+    this.errorGuardar = '';
   }
 
   guardar() {
-    console.log('productoActual al guardar', this.productoActual);
-
-    if (!this.productoActual.nombre) {
-      alert('El nombre es obligatorio');
+    this.errorGuardar = '';
+    const stockActual = Number(this.productoActual.stock_actual);
+    const stockMinimo = Number(this.productoActual.stock_minimo);
+    if (
+      !this.productoActual.nombre?.trim() ||
+      this.productoActual.stock_actual === '' ||
+      this.productoActual.stock_actual === null ||
+      this.productoActual.stock_actual === undefined ||
+      !Number.isInteger(stockActual) ||
+      stockActual < 0 ||
+      this.productoActual.stock_minimo === '' ||
+      this.productoActual.stock_minimo === null ||
+      this.productoActual.stock_minimo === undefined ||
+      !Number.isInteger(stockMinimo) ||
+      stockMinimo < 0 ||
+      !this.productoActual.unidad_medida
+    ) {
+      this.errorGuardar =
+        'Completa el nombre y la unidad, e ingresa valores enteros no negativos para el stock.';
       return;
     }
 
+    const payload = {
+      nombre: this.productoActual.nombre.trim(),
+      descripcion: this.productoActual.descripcion || '',
+      stock_actual: stockActual,
+      stock_minimo: stockMinimo,
+      unidad_medida: this.productoActual.unidad_medida,
+    };
+
+    this.guardando = true;
     if (this.productoActual.id_producto) {
       this.inventarioService
-        .actualizarProducto(this.productoActual.id_producto, this.productoActual)
-        .subscribe(() => {
-          this.cargarInventario();
-          this.cargarAlertas();
-          this.mostrarAlertas = true;
-          this.cerrarModal();
-          this.mensaje = 'Actualizado exitosamente.';
-          setTimeout(() => (this.mensaje = ''), 5000);
+        .actualizarProducto(Number(this.productoActual.id_producto), payload)
+        .subscribe({
+          next: () => {
+            this.guardando = false;
+            this.cerrarModal();
+            this.cargarInventario();
+            this.cargarAlertas();
+            this.mensaje = 'Actualizado exitosamente.';
+            setTimeout(() => (this.mensaje = ''), 5000);
+          },
+          error: (err) => {
+            this.guardando = false;
+            this.errorGuardar =
+              err.error?.error || 'No se pudo actualizar el material.';
+          },
         });
     } else {
-      this.inventarioService.crearProducto(this.productoActual).subscribe(() => {
-        this.cargarInventario();
-        this.cargarAlertas();
-        this.mostrarAlertas = true;
-        this.cerrarModal();
-        this.mensaje = 'Creado exitosamente.';
-        setTimeout(() => (this.mensaje = ''), 5000);
+      this.inventarioService.crearProducto(payload).subscribe({
+        next: () => {
+          this.guardando = false;
+          this.cerrarModal();
+          this.cargarInventario();
+          this.cargarAlertas();
+          this.mensaje = 'Creado exitosamente.';
+          setTimeout(() => (this.mensaje = ''), 5000);
+        },
+        error: (err) => {
+          this.guardando = false;
+          this.errorGuardar = err.error?.error || 'No se pudo crear el material.';
+        },
       });
     }
   }

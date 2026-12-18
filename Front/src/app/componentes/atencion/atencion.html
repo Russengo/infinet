@@ -525,19 +525,63 @@
           </dd>
         </dl>
 
+        <section
+          *ngIf="ordenActivaEnDetalle"
+          class="alert alert-light border d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2"
+        >
+          <div>
+            <strong>Visita programada:</strong>
+            {{
+              orden.fecha_asignacion
+                ? (orden.fecha_asignacion | date: 'dd/MM/yyyy')
+                : 'Sin programar'
+            }}
+          </div>
+          <button
+            *ngIf="puedeGestionarVisitas && !editandoFechaVisita"
+            type="button"
+            class="btn btn-sm btn-outline-secondary align-self-start align-self-md-auto"
+            (click)="abrirEdicionFechaVisita()"
+          >
+            <i class="bi bi-pencil me-1"></i>
+            {{ orden.fecha_asignacion ? 'Cambiar fecha' : 'Programar visita' }}
+          </button>
+          <form
+            *ngIf="editandoFechaVisita"
+            class="d-flex flex-column flex-sm-row gap-2"
+            (ngSubmit)="guardarFechaVisita()"
+          >
+            <input
+              type="date"
+              class="form-control form-control-sm"
+              [(ngModel)]="fechaVisitaEdicion"
+              name="fechaVisitaEdicion"
+              [min]="fechaMinima"
+              required
+            />
+            <button type="submit" class="btn btn-sm btn-primary" [disabled]="guardandoFechaVisita">
+              {{ guardandoFechaVisita ? 'Guardando...' : 'Guardar' }}
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-secondary"
+              [disabled]="guardandoFechaVisita"
+              (click)="cancelarEdicionFechaVisita()"
+            >
+              Cancelar
+            </button>
+          </form>
+          <div *ngIf="errorFechaVisita" class="text-danger small w-100">
+            {{ errorFechaVisita }}
+          </div>
+          <div *ngIf="mensajeFechaVisita" class="text-success small w-100">
+            {{ mensajeFechaVisita }}
+          </div>
+        </section>
+
         <ng-container [ngSwitch]="estadoOrdenEnDetalle">
           <section *ngSwitchCase="'pendiente'" class="alert alert-secondary">
             <h6 class="fw-bold">Aún no tiene un técnico asignado.</h6>
-            <p class="mb-2">
-              Fecha programada de visita:
-              <strong>
-                {{
-                  orden.fecha_asignacion
-                    ? (orden.fecha_asignacion | date: 'dd/MM/yyyy HH:mm')
-                    : 'Sin programar'
-                }}
-              </strong>
-            </p>
             <button
               *ngIf="esOrdenAsignable(orden)"
               type="button"
@@ -553,14 +597,6 @@
             <p class="mb-1">
               Orden cargada: {{ orden.fecha_creacion | date: 'dd/MM/yyyy HH:mm' }}
             </p>
-            <p class="mb-0">
-              Visita programada:
-              {{
-                orden.fecha_asignacion
-                  ? (orden.fecha_asignacion | date: 'dd/MM/yyyy HH:mm')
-                  : 'Sin programar'
-              }}
-            </p>
           </section>
 
           <section *ngSwitchCase="'en_proceso'" class="alert alert-warning border-warning">
@@ -573,14 +609,6 @@
                 orden.fecha_inicio
                   ? (orden.fecha_inicio | date: 'dd/MM/yyyy HH:mm')
                   : 'No registrado'
-              }}
-            </p>
-            <p class="mb-0">
-              Visita programada:
-              {{
-                orden.fecha_asignacion
-                  ? (orden.fecha_asignacion | date: 'dd/MM/yyyy HH:mm')
-                  : 'Sin programar'
               }}
             </p>
           </section>
@@ -598,7 +626,9 @@
               </p>
             </div>
             <h6 class="fw-bold">Informe del técnico</h6>
-            <p class="mb-3">{{ orden.solucion_reclamo || 'No se registraron observaciones.' }}</p>
+            <p class="mb-3" style="white-space: pre-line;">
+              {{ orden.solucion_reclamo || 'No se registraron observaciones.' }}
+            </p>
             <h6 class="fw-bold">Materiales e insumos utilizados</h6>
             <div
               *ngIf="orden.materiales_usados?.length; else sinMateriales"
@@ -636,7 +666,9 @@
             <p class="mb-1">Técnico asignado: {{ nombreTecnico(orden) }}</p>
             <p class="mb-1">
               Observaciones:
-              {{ orden.solucion_reclamo || 'No se registró un motivo de cancelación.' }}
+              <span style="white-space: pre-line;">{{
+                orden.solucion_reclamo || 'No se registró un motivo de cancelación.'
+              }}</span>
             </p>
             <p class="mb-0">
               Fecha de cierre:

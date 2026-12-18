@@ -23,6 +23,7 @@ import {
   registrarVisitaSinRespuesta,
   updateEstadoOrden,
   editarOrdenFinalizada,
+  actualizarFechaVisita,
   asignarTecnicoOrden,
   getTecnicosCarga,
   getOrdenesTecnico,
@@ -121,6 +122,12 @@ router.patch(
   verificarToken,
   masterOrAtencion,
   asignarTecnicoOrden
+);
+router.patch(
+  "/ordenes/:id/fecha-visita",
+  verificarToken,
+  masterOrAtencion,
+  actualizarFechaVisita
 );
 router.patch(
   "/ordenes/:id/sin-respuesta",

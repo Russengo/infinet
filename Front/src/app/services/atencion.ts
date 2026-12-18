@@ -64,6 +64,18 @@ export class AtencionService {
     );
   }
 
+  actualizarFechaVisita(
+    idOrden: number,
+    fecha_asignacion: string
+  ): Observable<{ mensaje: string; orden: OrdenTrabajo }> {
+    const headers = this.getAuthHeaders();
+    return this.http.patch<{ mensaje: string; orden: OrdenTrabajo }>(
+      `${this.baseUrl}/ordenes/${idOrden}/fecha-visita`,
+      { fecha_asignacion },
+      { headers }
+    );
+  }
+
   getOrdenesAsignadasATecnico(): Observable<OrdenTrabajo[]> {
     const headers = this.getAuthHeaders();
     return this.http.get<OrdenTrabajo[]>(`${this.baseUrl}/ordenes/tecnico`, { headers });

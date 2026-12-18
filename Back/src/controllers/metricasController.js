@@ -5,6 +5,8 @@ import Inventario from "../models/inventario.js";
 import Usuario from "../models/Usuario.js";
 import sequelize from "../config/database.js";
 
+const ESTADOS_ORDEN_ABIERTA = ["pendiente", "asignada", "en_proceso"];
+
 const whereStockBajo = () => ({
   [Op.and]: [
     { activo: true },
@@ -77,7 +79,7 @@ export const getMetricasTecnico = async (req, res) => {
       where: {
         id_tecnico_asignado: idTecnico,
         tipo: "reclamo",
-        estado: "pendiente",
+        estado: { [Op.in]: ["asignada", "en_proceso"] },
       },
     });
 
@@ -114,11 +116,14 @@ export const getMetricasAtencion = async (req, res) => {
     const totalClientes = await Cliente.count();
 
     const reclamosAbiertos = await OrdenTrabajo.count({
-      where: { tipo: "reclamo", estado: "pendiente" },
+      where: { tipo: "reclamo", estado: { [Op.in]: ESTADOS_ORDEN_ABIERTA } },
     });
 
     const nuevasSolicitudes = await OrdenTrabajo.count({
-      where: { tipo: "instalacion", estado: "pendiente" },
+      where: {
+        tipo: "instalacion",
+        estado: { [Op.in]: ESTADOS_ORDEN_ABIERTA },
+      },
     });
 
     res.json({
@@ -286,7 +291,7 @@ export const getReclamosTecnicoDetalle = async (req, res) => {
       where: {
         id_tecnico_asignado: idTecnico,
         tipo: "reclamo",
-        estado: "pendiente",
+        estado: { [Op.in]: ["asignada", "en_proceso"] },
       },
       order: [["id_orden", "DESC"]],
     });
@@ -301,7 +306,10 @@ export const getReclamosTecnicoDetalle = async (req, res) => {
 export const getReclamosAtencionDetalle = async (req, res) => {
   try {
     const reclamos = await OrdenTrabajo.findAll({
-      where: { tipo: "reclamo", estado: "pendiente" },
+      where: {
+        tipo: "reclamo",
+        estado: { [Op.in]: ESTADOS_ORDEN_ABIERTA },
+      },
       include: [
         { model: Cliente, as: "cliente", attributes: ["nombre", "apellido"] },
       ],
@@ -317,7 +325,10 @@ export const getReclamosAtencionDetalle = async (req, res) => {
 export const getSolicitudesPendientesAtencion = async (req, res) => {
   try {
     const solicitudes = await OrdenTrabajo.findAll({
-      where: { tipo: "instalacion", estado: "pendiente" },
+      where: {
+        tipo: "instalacion",
+        estado: { [Op.in]: ESTADOS_ORDEN_ABIERTA },
+      },
       include: [
         { model: Cliente, as: "cliente", attributes: ["nombre", "apellido"] },
       ],

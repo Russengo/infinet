@@ -17,10 +17,15 @@ const combinarObservacionesConVisitas = (historial, observacionesNuevas) => {
   const notasVisita = obtenerNotasVisitaSinRespuesta(historial);
   const nuevaObservacion =
     typeof observacionesNuevas === "string" ? observacionesNuevas.trim() : "";
-  return [...notasVisita, nuevaObservacion].filter(Boolean).join("\n\n") || null;
+  return [...notasVisita, nuevaObservacion].filter(Boolean).join("\n") || null;
 };
 
-const fechaHoraVisitaLocal = (fecha) => {
+const agregarNotaAlHistorial = (historial, nota) =>
+  [String(historial || "").trim(), String(nota || "").trim()]
+    .filter(Boolean)
+    .join("\n") || null;
+
+const fechaHoraLocal = (fecha) => {
   const partes = new Intl.DateTimeFormat("es-AR", {
     timeZone: "America/Argentina/Buenos_Aires",
     day: "2-digit",
@@ -425,6 +430,64 @@ export const asignarTecnicoOrden = async (req, res) => {
   }
 };
 
+export const actualizarFechaVisita = async (req, res) => {
+  const idOrden = Number(req.params.id);
+  const fechaVisita = req.body?.fecha_asignacion;
+
+  if (!Number.isInteger(idOrden) || idOrden <= 0) {
+    return res.status(400).json({ error: "El ID de la orden no es válido." });
+  }
+  if (typeof fechaVisita !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(fechaVisita)) {
+    return res.status(400).json({ error: "La fecha de visita debe tener formato AAAA-MM-DD." });
+  }
+
+  const [año, mes, dia] = fechaVisita.split("-").map(Number);
+  const fechaValidada = new Date(Date.UTC(año, mes - 1, dia));
+  if (
+    fechaValidada.getUTCFullYear() !== año ||
+    fechaValidada.getUTCMonth() !== mes - 1 ||
+    fechaValidada.getUTCDate() !== dia
+  ) {
+    return res.status(400).json({ error: "La fecha de visita no es válida." });
+  }
+
+  try {
+    const ordenActualizada = await db.transaction(async (t) => {
+      const orden = await OrdenTrabajo.findByPk(idOrden, {
+        transaction: t,
+        lock: t.LOCK.UPDATE,
+      });
+
+      if (!orden) {
+        const error = new Error("Orden no encontrada.");
+        error.statusCode = 404;
+        throw error;
+      }
+
+      if (!["pendiente", "asignada", "en_proceso"].includes(orden.estado)) {
+        const error = new Error("Solo se puede programar la visita de órdenes activas.");
+        error.statusCode = 409;
+        throw error;
+      }
+
+      // Mediodía UTC mantiene el día seleccionado al mostrarlo en la zona horaria local.
+      const fechaParaGuardar = new Date(Date.UTC(año, mes - 1, dia, 12));
+      await orden.update({ fecha_asignacion: fechaParaGuardar }, { transaction: t });
+      return orden;
+    });
+
+    res.json({
+      mensaje: "Fecha de visita actualizada correctamente.",
+      orden: ordenActualizada,
+    });
+  } catch (error) {
+    console.error("Error al actualizar fecha de visita:", error);
+    res.status(error.statusCode || 500).json({
+      error: error.statusCode ? error.message : "No se pudo actualizar la fecha de visita.",
+    });
+  }
+};
+
 /**
  * @swagger
  * /api/ordenes:
@@ -657,7 +720,7 @@ export const registrarVisitaSinRespuesta = async (req, res) => {
         throw error;
       }
 
-      const fechaHora = fechaHoraVisitaLocal(new Date());
+      const fechaHora = fechaHoraLocal(new Date());
       const comentario = typeof motivo === "string" ? motivo.trim() : "";
       const nota = `[${fechaHora}] Visita sin respuesta${comentario ? `: ${comentario}` : ""}`;
       const historialActual = String(orden.solucion_reclamo || "").trim();
@@ -775,7 +838,8 @@ export const updateEstadoOrden = async (req, res) => {
           error: "Los materiales deben enviarse como un arreglo.",
         });
       }
-      datosAActualizar.solucion_reclamo = solucion_reclamo.trim();
+      datosAActualizar.solucion_reclamo =
+        `[${fechaHoraLocal(new Date())}] Trabajo finalizado: ${solucion_reclamo.trim()}`;
       datosAActualizar.fecha_finalizacion = new Date(); // Usamos fecha actual de JS, Sequelize la formatea
     }
     if (estadoNormalizado === "en_proceso") {
@@ -796,10 +860,10 @@ export const updateEstadoOrden = async (req, res) => {
         });
       }
       datosAActualizar.fecha_finalizacion = new Date();
+      const motivo =
+        typeof solucion_reclamo === "string" ? solucion_reclamo.trim() : "";
       datosAActualizar.solucion_reclamo =
-        typeof solucion_reclamo === "string" && solucion_reclamo.trim()
-          ? solucion_reclamo.trim()
-          : null;
+        `[${fechaHoraLocal(new Date())}] Cancelada${motivo ? `: ${motivo}` : ""}`;
     }
 
     await db.transaction(async (t) => {
@@ -828,7 +892,7 @@ export const updateEstadoOrden = async (req, res) => {
       }
 
       if (estadoNormalizado === "finalizada" || estadoNormalizado === "cancelada") {
-        datosAActualizar.solucion_reclamo = combinarObservacionesConVisitas(
+        datosAActualizar.solucion_reclamo = agregarNotaAlHistorial(
           orden.solucion_reclamo,
           datosAActualizar.solucion_reclamo
         );

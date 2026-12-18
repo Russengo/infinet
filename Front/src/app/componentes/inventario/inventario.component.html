@@ -200,6 +200,9 @@
     </h3>
 
     <form (ngSubmit)="guardar()" #form="ngForm">
+      <div *ngIf="errorGuardar" class="alert alert-danger" role="alert">
+        {{ errorGuardar }}
+      </div>
       <div class="mb-3">
         <label class="form-label small fw-bold">Nombre del Material (*)</label>
         <input
@@ -252,11 +255,22 @@
       </div>
 
       <div class="mt-4 d-flex gap-2">
-        <button type="button" (click)="cerrarModal()" class="btn btn-danger border w-100 fw-bold">
+        <button
+          type="button"
+          (click)="cerrarModal()"
+          class="btn btn-danger border w-100 fw-bold"
+          [disabled]="guardando"
+        >
           Cancelar
         </button>
-        <button type="submit" class="btn btn-success w-100 fw-bold">
-          {{ productoActual.id_producto ? 'Actualizar' : 'Guardar' }}
+        <button type="submit" class="btn btn-success w-100 fw-bold" [disabled]="guardando">
+          {{
+            guardando
+              ? 'Guardando...'
+              : productoActual.id_producto
+                ? 'Actualizar'
+                : 'Guardar'
+          }}
         </button>
       </div>
     </form>

@@ -4,40 +4,6 @@ import Inventario from "../models/inventario.js";
 import StockTecnico from "../models/StockTecnico.js";
 import Usuario from "../models/Usuario.js";
 
-const sincronizarAlertaStock = async (idProducto, producto, transaction) => {
-  if (Number(producto.stock_actual) <= Number(producto.stock_minimo)) {
-    const [existe] = await db.query(
-      "SELECT id_alerta FROM alertas_stock WHERE id_producto = ? AND estado = 'pendiente'",
-      {
-        replacements: [idProducto],
-        type: QueryTypes.SELECT,
-        transaction,
-      },
-    );
-
-    if (!existe) {
-      await db.query(
-        "INSERT INTO alertas_stock (id_producto, mensaje, fecha_alerta, estado) VALUES (?, ?, NOW(), 'pendiente')",
-        {
-          replacements: [idProducto, `Stock bajo: "${producto.nombre}"`],
-          type: QueryTypes.INSERT,
-          transaction,
-        },
-      );
-    }
-    return;
-  }
-
-  await db.query(
-    "UPDATE alertas_stock SET estado = 'resuelta' WHERE id_producto = ? AND estado = 'pendiente'",
-    {
-      replacements: [idProducto],
-      type: QueryTypes.UPDATE,
-      transaction,
-    },
-  );
-};
-
 // 1. LISTAR (GET)
 
 /**
@@ -589,13 +555,52 @@ export const crearItem = async (req, res) => {
  *       - bearerAuth: []
  */
 export const actualizarItem = async (req, res) => {
-  const { id } = req.params;
+  const id = Number(req.params.id);
 
   const { nombre, descripcion, stock_actual, stock_minimo, unidad_medida } =
     req.body;
 
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ error: "El ID del producto no es válido." });
+  }
+  if (
+    typeof nombre !== "string" ||
+    !nombre.trim() ||
+    stock_actual === undefined ||
+    stock_actual === null ||
+    String(stock_actual).trim() === "" ||
+    !Number.isInteger(Number(stock_actual)) ||
+    Number(stock_actual) < 0 ||
+    stock_minimo === undefined ||
+    stock_minimo === null ||
+    String(stock_minimo).trim() === "" ||
+    !Number.isInteger(Number(stock_minimo)) ||
+    Number(stock_minimo) < 0 ||
+    typeof unidad_medida !== "string" ||
+    !unidad_medida.trim()
+  ) {
+    return res.status(400).json({
+      error: "Completa nombre y unidad, y usa valores enteros no negativos para el stock.",
+    });
+  }
+
   try {
     const producto = await db.transaction(async (t) => {
+      const [existente] = await db.query(
+        "SELECT id_producto FROM inventario WHERE id_producto = ? AND activo = 1 FOR UPDATE",
+        {
+          replacements: [id],
+          type: QueryTypes.SELECT,
+          transaction: t,
+        },
+      );
+
+      if (!existente) {
+        const error = new Error("No se encontró un producto activo con ese ID.");
+        error.statusCode = 404;
+        throw error;
+      }
+
       await db.query(
         "UPDATE inventario SET nombre = ?, descripcion = ?, stock_actual = ?, stock_minimo = ?, unidad_medida = ? WHERE id_producto = ?",
         {
@@ -621,8 +626,10 @@ export const actualizarItem = async (req, res) => {
         },
       );
 
-      if (productoActualizado) {
-        await sincronizarAlertaStock(id, productoActualizado, t);
+      if (!productoActualizado) {
+        const error = new Error("No se encontró el producto para actualizar.");
+        error.statusCode = 404;
+        throw error;
       }
 
       return productoActualizado;
@@ -634,7 +641,7 @@ export const actualizarItem = async (req, res) => {
     });
   } catch (error) {
     console.error(error);
-    res.status(500).json({ error: error.message });
+    res.status(error.statusCode || 500).json({ error: error.message });
   }
 };
 
@@ -721,7 +728,6 @@ export const agregarStock = async (req, res) => {
         },
       );
 
-      await sincronizarAlertaStock(idProducto, productoActualizado, t);
       return productoActualizado;
     });
 

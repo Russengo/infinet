@@ -7,6 +7,7 @@ import { OrdenTrabajo } from '../../models/orden-trabajo';
 import { Tecnico } from '../../models/tecnico';
 import { ChangeDetectorRef } from '@angular/core';
 import { PaginacionComponent } from '../paginacion.component';
+import { AuthService } from '../../services/auth.service';
 
 @Component({
   selector: 'app-atencion-cliente',
@@ -46,6 +47,12 @@ export class AtencionClienteComponent implements OnInit {
   idTecnicoAAsignar: number | null = null;
   cargandoTecnicos = false;
   asignandoTecnico = false;
+  puedeGestionarVisitas = false;
+  editandoFechaVisita = false;
+  guardandoFechaVisita = false;
+  fechaVisitaEdicion = '';
+  errorFechaVisita = '';
+  mensajeFechaVisita = '';
 
   readonly MAX_ORDENES_PENDIENTES = 10;
 
@@ -54,12 +61,21 @@ export class AtencionClienteComponent implements OnInit {
     return estado === 'completada' ? 'finalizada' : estado;
   }
 
+  get ordenActivaEnDetalle(): boolean {
+    return ['pendiente', 'asignada', 'en_proceso'].includes(this.estadoOrdenEnDetalle);
+  }
+
   // ID del usuario logueado
   private readonly idUsuarioLogueado = 10;
 
-  constructor(private atencionService: AtencionService, private cdr: ChangeDetectorRef) {}
+  constructor(
+    private atencionService: AtencionService,
+    private cdr: ChangeDetectorRef,
+    private authService: AuthService
+  ) {}
 
   ngOnInit(): void {
+    this.puedeGestionarVisitas = [1, 3].includes(this.authService.getRolUsuario() ?? 0);
     this.cargarDatosIniciales();
   }
 
@@ -318,13 +334,84 @@ export class AtencionClienteComponent implements OnInit {
   verDetalles(orden: OrdenTrabajo): void {
     this.ordenEnDetalle = orden;
     this.paginaMaterialesDetalle = 1;
+    this.fechaVisitaEdicion = this.fechaParaInput(orden.fecha_asignacion);
+    this.editandoFechaVisita = false;
+    this.errorFechaVisita = '';
+    this.mensajeFechaVisita = '';
     this.mostrarModalDetalles = true;
   }
 
   cerrarModalDetalles(): void {
+    if (this.guardandoFechaVisita) return;
     this.mostrarModalDetalles = false;
     this.ordenEnDetalle = null;
     this.paginaMaterialesDetalle = 1;
+    this.editandoFechaVisita = false;
+    this.errorFechaVisita = '';
+    this.mensajeFechaVisita = '';
+  }
+
+  private fechaParaInput(fecha: Date | string | null | undefined): string {
+    if (!fecha) return '';
+    const valor = String(fecha);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(valor)) return valor;
+    const fechaParseada = new Date(valor);
+    if (Number.isNaN(fechaParseada.getTime())) return '';
+    const año = fechaParseada.getFullYear();
+    const mes = String(fechaParseada.getMonth() + 1).padStart(2, '0');
+    const dia = String(fechaParseada.getDate()).padStart(2, '0');
+    return `${año}-${mes}-${dia}`;
+  }
+
+  abrirEdicionFechaVisita(): void {
+    if (!this.ordenEnDetalle || !this.ordenActivaEnDetalle || !this.puedeGestionarVisitas) {
+      return;
+    }
+    this.fechaVisitaEdicion = this.fechaParaInput(this.ordenEnDetalle.fecha_asignacion);
+    this.errorFechaVisita = '';
+    this.mensajeFechaVisita = '';
+    this.editandoFechaVisita = true;
+  }
+
+  cancelarEdicionFechaVisita(): void {
+    if (this.guardandoFechaVisita) return;
+    this.editandoFechaVisita = false;
+    this.errorFechaVisita = '';
+    this.fechaVisitaEdicion = this.fechaParaInput(this.ordenEnDetalle?.fecha_asignacion);
+  }
+
+  guardarFechaVisita(): void {
+    if (!this.ordenEnDetalle || !this.fechaVisitaEdicion) {
+      this.errorFechaVisita = 'Selecciona una fecha para la visita.';
+      return;
+    }
+
+    this.guardandoFechaVisita = true;
+    this.errorFechaVisita = '';
+    this.mensajeFechaVisita = '';
+    this.atencionService
+      .actualizarFechaVisita(this.ordenEnDetalle.id_orden, this.fechaVisitaEdicion)
+      .subscribe({
+        next: ({ orden }) => {
+          const ordenActualizada = {
+            ...this.ordenEnDetalle!,
+            fecha_asignacion: orden.fecha_asignacion,
+          };
+          this.ordenEnDetalle = ordenActualizada;
+          this.misOrdenes = this.misOrdenes.map((actual) =>
+            actual.id_orden === ordenActualizada.id_orden ? ordenActualizada : actual
+          );
+          this.fechaVisitaEdicion = this.fechaParaInput(orden.fecha_asignacion);
+          this.editandoFechaVisita = false;
+          this.guardandoFechaVisita = false;
+          this.mensajeFechaVisita = 'Fecha de visita actualizada.';
+        },
+        error: (err) => {
+          this.guardandoFechaVisita = false;
+          this.errorFechaVisita =
+            err.error?.error || 'No se pudo actualizar la fecha de visita.';
+        },
+      });
   }
 
   asignarDesdeDetalles(): void {
